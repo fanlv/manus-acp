@@ -8,10 +8,19 @@ Go adapter runs as an ACP agent over stdio. Each session maps to one Manus task.
 
 ## Get started
 
-In [Sophia](https://github.com/fanlv/sophia), open **Settings → AI providers**,
-choose the execution environment, and install **Manus**. Save a Manus API key
-in its account settings. Use the same provider menu to upgrade or uninstall.
-Start a new chat with Manus. The default target is the cloud sandbox.
+1. Open **Settings → AI Providers → AI provider accounts** in [Sophia](https://github.com/fanlv/sophia).
+   Choose the execution environment and install **Manus**. Skip this step if you installed it from a terminal.
+2. Expand **Manus** and save a [Manus API key](https://open.manus.ai/docs/v2/authentication)
+   under **Account information**. The availability check tests the ACP connection without creating a billable task.
+3. Start a new chat with Manus. The default target is the cloud sandbox.
+
+When an update is available, click **Upgrade**. To remove the program, choose
+**Manus → ⋯ → Uninstall** in the same environment and confirm the path.
+
+Use a Sophia server that includes the [Manus integration](https://github.com/fanlv/sophia/commit/588a4511ec49b2efafe4410f62c3009b1a74c73e).
+Remote execution also requires `sophia-daemon-v0.2.2` or later. If GitHub downloads
+time out, install from a terminal with a working proxy, then enable `https_proxy`
+for Manus under **Settings → AI Providers → Environment** for future updates.
 
 ### Install or upgrade from a terminal
 
@@ -24,7 +33,7 @@ curl -fsSL https://github.com/fanlv/manus-acp/releases/latest/download/install.s
 "$HOME/.local/bin/manus-acp" --version
 ```
 
-To pin a version, download [install.sh](install.sh) and run `sh install.sh --version 0.1.0`.
+To pin a version, download [install.sh](https://github.com/fanlv/manus-acp/releases/latest/download/install.sh) and run `sh install.sh --version 0.1.0`.
 To uninstall, run `sh install.sh --uninstall` or remove the binary offline.
 Both keep `~/.manus-acp/sessions` and credentials. Clear saved keys separately in Sophia.
 

@@ -6,9 +6,13 @@
 
 ## 在 Sophia 中使用
 
-1. 打开 [Sophia](https://github.com/fanlv/sophia) 的「设置 → AI 提供商」，选择执行环境，找到 **Manus** 并点击「安装」。
-2. 在 Manus 的账号设置中保存 [Manus API Key](https://open.manus.ai/docs/v2/authentication)。
-3. 新建对话，选择 Manus。默认在云端沙箱执行。需要升级或卸载时，回到同一执行环境的 Manus 菜单。
+1. 打开 [Sophia](https://github.com/fanlv/sophia) 的「设置 → AI 提供商 → AI 提供商账户」，选择执行环境，找到 **Manus** 并点击「安装」。如果已通过终端安装，可以直接展开 Manus。
+2. 在「账号信息」中输入 [Manus API Key](https://open.manus.ai/docs/v2/authentication)，点击「保存」。通过「⋯ → 检查可用性」可以验证 ACP 连接。这个检查不会创建 Manus 任务，也不会验证密钥余额。
+3. 新建对话，选择 Manus。默认在云端沙箱执行。发送首条消息时会创建任务，可能消耗积分。
+
+有新版本时点击「升级」。卸载时在同一执行环境点「Manus → ⋯ → 卸载」，核对路径后确认。程序卸载后仍可在「账号信息」里单独删除密钥。
+
+内置 Manus 需要包含 [Manus 接入改动](https://github.com/fanlv/sophia/commit/588a4511ec49b2efafe4410f62c3009b1a74c73e) 的 Sophia 后端。远端执行环境还需要 `sophia-daemon-v0.2.2` 或更高版本。如果 GitHub 下载超时，可以先在配置好代理的终端安装，再到「设置 → AI 提供商 → 环境变量」为 Manus 启用 `https_proxy`，供后续检查版本和升级使用。
 
 ## 在终端安装或升级
 
@@ -19,7 +23,7 @@ curl -fsSL https://github.com/fanlv/manus-acp/releases/latest/download/install.s
 "$HOME/.local/bin/manus-acp" --version
 ```
 
-指定版本时，下载 [install.sh](install.sh) 后运行 `sh install.sh --version 0.1.0`。卸载可运行 `sh install.sh --uninstall`，或直接执行下面的离线命令。卸载保留 `~/.manus-acp/sessions` 和凭据。如需删除保存的密钥，请在 Sophia 账号设置中单独清除。
+指定版本时，下载 [install.sh](https://github.com/fanlv/manus-acp/releases/latest/download/install.sh) 后运行 `sh install.sh --version 0.1.0`。卸载可运行 `sh install.sh --uninstall`，或直接执行下面的离线命令。两种方式都会保留 `~/.manus-acp/sessions` 和凭据。
 
 ```sh
 rm -f "$HOME/.local/bin/manus-acp"
