@@ -62,6 +62,12 @@ func emitEvent(ctx context.Context, id acp.SessionId, e manus.Event, replay bool
 		update = acp.UpdateAgentMessageText(text + "\n\n")
 	case "tool_used":
 		t := e.Tool
+		// Manus can append follow-up suggestions after "stopped", even
+		// after the next poll starts. Advance the cursor without showing
+		// these UI hints as work performed during the next turn.
+		if t.Tool == "suggestion" && t.Status == "success" {
+			return nil
+		}
 		status := acp.ToolCallStatusInProgress
 		switch t.Status {
 		case "success":

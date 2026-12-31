@@ -357,6 +357,39 @@ func TestSyncAfterConnectionErrorAndBackgroundWork(t *testing.T) {
 	}
 }
 
+func TestDelayedSuggestionsAreNotToolCalls(t *testing.T) {
+	cfg := mock(t, func(r *http.Request) string {
+		switch r.URL.Path {
+		case "/v2/task.create":
+			return `{"ok":true,"task_id":"two-turns"}`
+		case "/v2/task.sendMessage":
+			return `{"ok":true,"status":"delivered"}`
+		case "/v2/task.listMessages":
+			if r.URL.Query().Get("start_event_id") == "" {
+				return `{"ok":true,"messages":[{"id":"a","type":"status_update","status_update":{"agent_status":"stopped"}}]}`
+			}
+			return `{"ok":true,"messages":[
+				{"id":"a","type":"status_update","status_update":{"agent_status":"stopped"}},
+				{"id":"b","type":"tool_used","tool_used":{"tool":"suggestion","status":"success","brief":"suggestion"}},
+				{"id":"c","type":"user_message","user_message":{"content":"next"}},
+				{"id":"d","type":"tool_used","tool_used":{"tool":"browser","status":"success","brief":"Search"}},
+				{"id":"e","type":"status_update","status_update":{"agent_status":"stopped"}},
+				{"id":"f","type":"tool_used","tool_used":{"tool":"suggestion","status":"success","brief":"suggestion"}}
+			]}`
+		case "/v2/task.detail":
+			return `{"ok":true,"task":{"status":"stopped"}}`
+		}
+		return unexpected(t, r)
+	})
+	p := connect(t, cfg)
+	p.start()
+	p.turn("start")
+	out := p.turn("next")
+	if strings.Count(out, `"sessionUpdate":"tool_call"`) != 1 || !strings.Contains(out, "Search") || strings.Contains(out, "suggestion") {
+		t.Fatalf("unexpected tool events: %s", out)
+	}
+}
+
 func TestNoKeyProbe(t *testing.T) {
 	p := connect(t, adapter.Config{StateDir: t.TempDir()})
 	p.start()
