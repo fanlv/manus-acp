@@ -6,24 +6,37 @@
 
 ## 在 Sophia 中使用
 
-在启动适配器的机器上安装 Go 1.25 或更高版本。在仓库根目录执行以下命令。
+1. 打开 [Sophia](https://github.com/fanlv/sophia) 的「设置 → AI 提供商」，选择执行环境，找到 **Manus** 并点击「安装」。
+2. 在 Manus 的账号设置中保存 [Manus API Key](https://open.manus.ai/docs/v2/authentication)。
+3. 新建对话，选择 Manus。默认在云端沙箱执行。需要升级或卸载时，回到同一执行环境的 Manus 菜单。
+
+## 在终端安装或升级
+
+在启动适配器的机器上运行。支持 Apple Silicon 和 Intel Mac，以及 ARM64 和 x86-64 Linux。安装脚本会校验 SHA-256 和版本，再替换当前用户的可执行文件。无需 sudo，也不会修改 shell 配置。
 
 ```sh
-go build -trimpath -o bin/manus-acp ./cmd/manus-acp
-./bin/manus-acp --version
-echo "$PWD/bin/manus-acp"
+curl -fsSL https://github.com/fanlv/manus-acp/releases/latest/download/install.sh | sh
+"$HOME/.local/bin/manus-acp" --version
 ```
 
-进入 Sophia 的「设置 → AI 提供商」，添加自定义 ACP 提供商。
+指定版本时，下载 [install.sh](install.sh) 后运行 `sh install.sh --version 0.1.0`。卸载可运行 `sh install.sh --uninstall`，或直接执行下面的离线命令。卸载保留 `~/.manus-acp/sessions` 和凭据。如需删除保存的密钥，请在 Sophia 账号设置中单独清除。
+
+```sh
+rm -f "$HOME/.local/bin/manus-acp"
+```
+
+### 旧版 Sophia 手动接入
+
+进入「设置 → AI 提供商」，添加自定义 ACP 提供商。
 
 | 设置 | 建议填写 |
 | --- | --- |
 | 名称 | `Manus` |
-| 启动程序 | 上面最后一行输出的绝对路径 |
+| 启动程序 | `echo "$HOME/.local/bin/manus-acp"` 输出的绝对路径 |
 | 参数 | 使用默认云端沙箱时留空 |
 | 环境变量 | 设置 `MANUS_API_KEY_FILE`，值为存放 [Manus API Key](https://open.manus.ai/docs/v2/authentication) 的文件绝对路径。也可以直接设置 `MANUS_API_KEY` |
 
-密钥文件只放一行密钥，保存在工作区外，仅允许本人读写。文件优先于环境变量中的密钥。远端执行环境需要能找到对应的程序和密钥文件。
+密钥文件只放一行密钥，保存在工作区外，仅允许本人读写。优先级从高到低为密钥文件、环境变量中的密钥、Sophia 账号中保存的密钥。远端执行环境需要能找到对应的程序和密钥文件。
 
 模型探测在本机完成。发送第一条消息时才创建 Manus 任务，可能消耗积分。此后在同一会话中继续发送消息即可续聊。客户端会按事件显示回复、计划、工具调用和产物链接。输出速度取决于 Manus 事件和轮询间隔。
 
@@ -34,7 +47,7 @@ Sophia 的执行环境决定在哪里启动适配器。Manus 的执行位置决�
 需要指定设备时，在已配置凭据的终端运行以下命令，查看 [Manus 设备列表](https://open.manus.ai/docs/v2/device.list)。
 
 ```sh
-./bin/manus-acp --list-devices
+"$HOME/.local/bin/manus-acp" --list-devices
 ```
 
 选择 `state` 为 `online` 的设备，在 Sophia 的启动参数中分别填写选项与值。
@@ -62,7 +75,7 @@ Desktop 需要在目标电脑上允许这把 API Key，并添加项目目录。�
 
 ## 配置与开发
 
-命令行参数优先于对应环境变量。使用 `./bin/manus-acp --help` 查看参数。完整配置、Go 嵌入示例见 [英文说明](README.md#configuration)。
+命令行参数优先于对应环境变量。使用 `"$HOME/.local/bin/manus-acp" --help` 查看参数。使用 Go 1.25 或更高版本时，在仓库根目录执行 `go build -trimpath -o bin/manus-acp ./cmd/manus-acp` 即可从源码构建。完整配置、Go 嵌入示例和发布流程见 [英文说明](README.md#configuration)。
 
 ```sh
 go test -race ./...

@@ -8,18 +8,35 @@ Go adapter runs as an ACP agent over stdio. Each session maps to one Manus task.
 
 ## Get started
 
-Build with Go 1.25 or later from the repository root.
+In [Sophia](https://github.com/fanlv/sophia), open **Settings → AI providers**,
+choose the execution environment, and install **Manus**. Save a Manus API key
+in its account settings. Use the same provider menu to upgrade or uninstall.
+Start a new chat with Manus. The default target is the cloud sandbox.
+
+### Install or upgrade from a terminal
+
+Run this on the machine where Sophia launches the agent. The script supports
+macOS and Linux on ARM64 and x86-64. It verifies the release checksum and
+version, then installs under your home directory without sudo or shell changes.
 
 ```sh
-go build -trimpath -o bin/manus-acp ./cmd/manus-acp
-./bin/manus-acp --version
+curl -fsSL https://github.com/fanlv/manus-acp/releases/latest/download/install.sh | sh
+"$HOME/.local/bin/manus-acp" --version
 ```
 
-In Sophia, add a custom ACP provider under **Settings → AI providers**.
-Use the absolute path to `bin/manus-acp` as the program. Leave arguments
-empty for the cloud sandbox. Set `MANUS_API_KEY` in the provider environment
-or point `MANUS_API_KEY_FILE` at a single-line key file outside the workspace.
-The file takes precedence. Keep it readable only by your user.
+To pin a version, download [install.sh](install.sh) and run `sh install.sh --version 0.1.0`.
+To uninstall, run `sh install.sh --uninstall` or remove the binary offline.
+Both keep `~/.manus-acp/sessions` and credentials. Clear saved keys separately in Sophia.
+
+```sh
+rm -f "$HOME/.local/bin/manus-acp"
+```
+
+On older Sophia versions, add a custom ACP provider. Use the absolute path
+printed by `echo "$HOME/.local/bin/manus-acp"` as the program and leave arguments
+empty. Set `MANUS_API_KEY` or point `MANUS_API_KEY_FILE` at a single-line key
+file outside the workspace. Keep it readable only by your user. The key file
+takes precedence over `MANUS_API_KEY`, which overrides the saved account key.
 
 The executable speaks newline-delimited ACP JSON over stdin/stdout. Model
 discovery is local. The first prompt creates a Manus task and may use credits.
@@ -34,7 +51,7 @@ directory is never mirrored automatically.
 
 ```sh
 # With credentials in the environment, inspect devices without starting a task.
-./bin/manus-acp --list-devices
+"$HOME/.local/bin/manus-acp" --list-devices
 ```
 
 | Target | Provider arguments |
@@ -130,5 +147,11 @@ func main() {
 }
 ```
 
+## Build and release
+
+With Go 1.25 or later, run `go build -trimpath -o bin/manus-acp ./cmd/manus-acp`.
 Run `go test -race ./...` and `go vet ./...`. The tests use local HTTP servers
 and the Go ACP SDK. They require no Manus account and create no billable tasks.
+To check a release locally, run `sh scripts/build-release.sh v0.1.0` followed by
+`sh scripts/check-install.sh`. Pushing a stable `vX.Y.Z` tag triggers the release
+workflow for macOS, Linux and Windows on ARM64 and x86-64.
