@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path"
+	"regexp"
 	"strings"
 
 	acp "github.com/caelis-labs/acp-go-sdk"
@@ -19,31 +21,67 @@ func first(values ...string) string {
 	return ""
 }
 
-// Resolve sandbox paths only in Markdown destinations. Do not download
-// artifacts or expose the user's API key to an attachment host.
-func render(msg manus.EventMessage) string {
+var markdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\((<[^>\n]+>|[^)\n]+)\)`)
+
+// A sandbox path has no meaning on the client. Send each downloadable
+// attachment once as a standard content block, including on session/load.
+func emitMessage(ctx context.Context, id acp.SessionId, msg manus.EventMessage, user bool) error {
 	text := msg.Content
 	if len(msg.Question.Options) > 0 {
 		text += "\n\n- " + strings.Join(msg.Question.Options, "\n- ")
 	}
+	var links []acp.ContentBlock
+	seen := make(map[string]bool)
 	for _, file := range msg.Attachments {
-		name := first(file.Filename, "attachment")
+		name := file.Filename
+		if name == "" && file.Path != "" {
+			name = path.Base(file.Path)
+		}
+		name = first(name, "attachment")
 		u, err := url.Parse(file.URL)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
 			text += "\n\n" + name
 			continue
 		}
-		link := strings.NewReplacer("(", "%28", ")", "%29", "<", "%3C", ">", "%3E").Replace(u.String())
-		if file.Path != "" {
-			text = strings.ReplaceAll(text, "]("+file.Path+")", "]("+link+")")
-			text = strings.ReplaceAll(text, "](<"+file.Path+">)", "]("+link+")")
+		// Keep the author's link label, without the temporary URL or the
+		// sandbox-only destination. Sophia will provide a durable link.
+		text = markdownLink.ReplaceAllStringFunc(text, func(link string) string {
+			parts := markdownLink.FindStringSubmatch(link)
+			dest := strings.Trim(parts[2], "<>")
+			if dest == file.Path || dest == file.URL {
+				return parts[1]
+			}
+			return link
+		})
+		text = strings.ReplaceAll(text, file.URL, name)
+		if seen[file.URL] {
+			continue
 		}
-		if !strings.Contains(text, link) && !strings.Contains(text, file.URL) {
-			name = strings.NewReplacer("[", "\\[", "]", "\\]", "\n", " ").Replace(name)
-			text += "\n\n[" + name + "](" + link + ")"
+		seen[file.URL] = true
+		block := acp.ResourceLinkBlock(name, u.String())
+		if file.ContentType != "" {
+			block.ResourceLink.MimeType = &file.ContentType
+		}
+		links = append(links, block)
+	}
+	emit := acp.UpdateAgentMessage
+	if user {
+		emit = acp.UpdateUserMessage
+	}
+	if text = strings.Trim(text, "\n"); text != "" {
+		if !user {
+			text += "\n\n"
+		}
+		if err := notify(ctx, id, emit(acp.TextBlock(text))); err != nil {
+			return err
 		}
 	}
-	return strings.Trim(text, "\n")
+	for _, block := range links {
+		if err := notify(ctx, id, emit(block)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func emitEvent(ctx context.Context, id acp.SessionId, e manus.Event, replay bool) error {
@@ -53,13 +91,9 @@ func emitEvent(ctx context.Context, id acp.SessionId, e manus.Event, replay bool
 		if !replay {
 			return nil
 		}
-		update = acp.UpdateUserMessageText(render(e.User))
+		return emitMessage(ctx, id, e.User, true)
 	case "assistant_message":
-		text := render(e.Assistant)
-		if text == "" {
-			return nil
-		}
-		update = acp.UpdateAgentMessageText(text + "\n\n")
+		return emitMessage(ctx, id, e.Assistant, false)
 	case "tool_used":
 		t := e.Tool
 		// Manus can append follow-up suggestions after "stopped", even

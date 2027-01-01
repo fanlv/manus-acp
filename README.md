@@ -48,7 +48,8 @@ file outside the workspace. Keep it readable only by your user. The key file
 takes precedence over `MANUS_API_KEY`, which overrides the saved account key.
 
 The executable speaks newline-delimited ACP JSON over stdin/stdout. Model
-discovery is local. The first prompt creates a Manus task and may use credits.
+discovery is local. Device discovery makes a read-only request when a key is
+configured. The first prompt creates a Manus task and may use credits.
 Subsequent prompts continue that task. [Manus events](https://open.manus.ai/docs/v2/task-lifecycle)
 are polled and translated into text, plans, tool calls and attachment links.
 
@@ -57,6 +58,16 @@ are polled and translated into text, plans, tool calls and attachment links.
 The machine launching `manus-acp` and the machine running the task can differ.
 With no device selected, Manus uses its cloud sandbox. Your local working
 directory is never mirrored automatically.
+
+Before the first prompt choose **Manus device** in Sophia's model picker.
+The CLI advertises `execution_device` in ACP `configOptions` with category
+`mode`. Choose the sandbox, an online cloud computer, or an authorized
+folder on an online Desktop. The adapter rechecks the selection before
+creating the task. Start a new session to switch devices.
+
+Use `--device-id` to pin the target and hide the picker. Use
+`--discover-devices=false` to disable discovery. Go embedders can enable
+the picker with `Config.DiscoverDevices`.
 
 ```sh
 # With credentials in the environment, inspect devices without starting a task.
@@ -87,10 +98,12 @@ Flags override the corresponding environment variables.
 | `--profile` | `MANUS_AGENT_PROFILE` | `standard` |
 | `--project-id` | `MANUS_PROJECT_ID` | No Manus project |
 | `--device-id` | `MANUS_DEVICE_ID` | Cloud sandbox |
+| `--discover-devices` | — | On in the CLI |
 | `--working-directory` | `MANUS_WORKING_DIRECTORY` | Device-specific |
 | `--state-dir` | `MANUS_ACP_STATE_DIR` | `~/.manus-acp/sessions` |
 | `--worktree` | — | Off |
 | `--allow-file-links` | — | Off |
+| `--file-link-root` | `MANUS_FILE_LINK_ROOT` | Off |
 | `--poll-interval` | — | `2s` |
 | — | `MANUS_API_BASE_URL` | `https://api.manus.ai/v2` |
 
@@ -104,27 +117,102 @@ the `thought_level` selector with `medium`, `high`, `extra` and `ultra`.
 The initial profile can also be `max-high` or another `max-<level>` value.
 Flex requires a configured Manus Flex account.
 
+## Account and credit usage
+
+In Sophia, open **Settings → AI Providers → Manus API Key → Refresh usage**
+for the account, spendable balance and ten recent changes. These queries
+run on the selected execution host. Standalone commands need their own
+`MANUS_API_KEY` or `--api-key-file`.
+
+```sh
+manus-acp --account
+manus-acp --usage
+manus-acp --usage-history --limit 20
+manus-acp --usage-history --limit 20 --cursor '<next_cursor>'
+```
+
+The commands print JSON and exit without starting a task.
+[Account](https://open.manus.ai/docs/v2/user.me) includes the user ID and
+available profile fields. Use `total_credits` from
+[available credits](https://open.manus.ai/docs/v2/usage.availableCredits)
+for the spendable balance. [History](https://open.manus.ai/docs/v2/usage.list)
+returns signed changes, newest first. Negative values indicate spending.
+Use `next_cursor` when `has_more` is true. Page size is 1–100, default 20.
+History timestamps are Unix seconds.
+
+When [task.detail](https://open.manus.ai/docs/v2/task.detail) returns a final
+`credit_usage`, the adapter reports cumulative `cost` in `credits` through
+ACP `usage_update`. Both that update and the final prompt response carry
+`_meta["io.github.fanlv.manus-acp/usage"]` with the task ID, total and,
+when a baseline is available, the change this turn. Zero token counters
+with `tokensAvailable: false` indicate Manus provides no token counts.
+Sync and older sessions without a baseline report only the total. Values
+use the original API units without conversion to money.
+
+## Using Manus projects and workflows in Sophia
+
+With an updated Sophia and adapter on the execution host, select a **Manus
+project** in the Agent settings to reuse that project's instructions and files.
+Listing projects does not create a task. New jobs keep the selected project
+even after an Agent edit. Leaving the selector at its default uses the
+adapter's `--project-id` when configured.
+
+During a turn, expand **Plan** in the conversation to see the active and
+completed steps. Answer questions using the suggested choices or free text.
+Review the actual command and directory before allowing a terminal or
+high-credit operation once. Manus does not include a credit estimate in the
+notice. Review unsupported actions in Manus and refresh the card afterwards.
+
+For a Graph Prompt node, declare output variables such as `report` as usual.
+Sophia requests [structured output](https://open.manus.ai/docs/v2/structured-output)
+with a required string for each variable. A downstream node can reference
+`{{report}}`. Failed extraction fails the step, even if Manus supplied defaults.
+
 ## Conversations and approvals
 
 - `session/resume` reopens a local session without replay. `session/load` replays
   history from Manus. Use the same state directory, working directory, project,
   API endpoint and execution target. Use separate state directories for separate
-  accounts. State files contain task IDs, event IDs, configuration and status.
+  accounts. State files contain task IDs, event IDs, configuration, status and the latest reported task cost.
   API keys and message bodies stay out of these files.
 - `session/cancel` stops the active Manus task. A later prompt can continue it.
   After an interrupted poll, send `/manus sync` as the entire message to fetch
   progress without resubmitting. If task creation times out before returning an
   ID, check Manus before retrying. Writes are never automatically retried.
-- Answer questions in ordinary chat. For a terminal command, inspect the
+- Clients without the interactive cards can answer questions in ordinary
+  chat. For a terminal command, inspect the
   displayed command and directory, then send `/manus approve <event-id>` to
   approve it once. The adapter never asks an auto-approving ACP client to decide.
   For other actions, open the supplied Manus link, review there and send
   `/manus sync`. An ordinary instruction skips a pending action.
-- Send inline images, audio, embedded resources or HTTPS resource links through
-  ACP. `--allow-file-links` additionally enables uploads of explicit `file://`
-  resource links to regular files inside the ACP working directory. Text paths
-  stay text. Clients that only send text need another way to supply files,
-  such as an authorized Desktop folder. Output download URLs can expire.
+
+## Attachments
+
+In Sophia versions that support [ACP resource links](https://agentclientprotocol.com/protocol/v1/content),
+attach files or images to the message as usual. Sophia passes the selected files
+as `resource_link` blocks and restricts the adapter to its upload directory.
+For remote execution, the updated Sophia daemon stages the files on the
+execution host and sets the attachment directory there.
+
+The adapter [uploads the files to Manus](https://open.manus.ai/docs/v2/file.upload)
+and sends their IDs with the task or follow-up message, including when targeting
+Desktop. No public link to Sophia is required. Paths typed into a message do
+not trigger uploads.
+
+Generated files arrive as HTTPS `resource_link` blocks. Sophia saves them
+with the conversation on the server, including files from remote tasks.
+Automatic copies are limited to 64 MiB per file and 256 MiB per turn.
+If a copy fails, Sophia retains the temporary download link, which can expire.
+
+If the adapter or daemon lacks support for a restricted attachment directory,
+Sophia sends embedded resources instead, up to 20 MiB per file and 40 MiB per
+turn. Upgrade both to use file links for larger uploads.
+
+Other ACP clients can send inline images, audio, embedded resources and HTTPS
+links. Local `file://` links are disabled by default. Set `--file-link-root`
+to an absolute directory to allow regular files inside it. This takes
+precedence over `--allow-file-links`, which permits files in the session's
+working directory.
 
 ## Use from Go
 

@@ -23,12 +23,20 @@ type target struct {
 }
 
 type state struct {
-	Cwd       string `json:"cwd"`
-	Target    target `json:"target"`
-	Profile   string `json:"profile"`
-	TaskID    string `json:"task_id,omitempty"`
-	LastEvent string `json:"last_event,omitempty"`
-	Status    string `json:"status,omitempty"`
+	Cwd    string `json:"cwd"`
+	Target target `json:"target"`
+	// The launcher target stays immutable across resume. An unpinned
+	// session can select a device until task.create binds the task to it.
+	Selection manus.Environment `json:"selection,omitzero"`
+	// The project cannot be changed after task.create.
+	BoundProject string `json:"bound_project,omitempty"`
+	Credits      *int64 `json:"credits,omitempty"`
+	Profile      string `json:"profile"`
+	TaskID       string `json:"task_id,omitempty"`
+	LastEvent    string `json:"last_event,omitempty"`
+	Status       string `json:"status,omitempty"`
+	// Re-fetch the waiting status on sync without persisting a command or answer.
+	WaitEvent string `json:"wait_event,omitempty"`
 	// Set only after displaying the actual command for review.
 	ApprovalID string `json:"approval_id,omitempty"`
 }

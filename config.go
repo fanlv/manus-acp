@@ -54,6 +54,10 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, req acp.SetSessionCo
 	defer s.close()
 	val := string(v.Value)
 	switch v.ConfigId {
+	case "execution_device":
+		if err := a.selectDevice(ctx, s, val); err != nil {
+			return res, err
+		}
 	case "model":
 		if !validProfile(val) || strings.Contains(val, "-") {
 			return res, acp.NewInvalidParams("unknown Manus model")
@@ -72,7 +76,7 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, req acp.SetSessionCo
 	if err := s.save(); err != nil {
 		return res, err
 	}
-	res.ConfigOptions = options(s.Profile)
+	res.ConfigOptions = a.sessionOptions(ctx, s)
 	err = notify(ctx, s.id, acp.SessionUpdate{ConfigOptionUpdate: &acp.SessionConfigOptionUpdate{
 		SessionUpdate: "config_option_update", ConfigOptions: res.ConfigOptions,
 	}})

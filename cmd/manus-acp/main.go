@@ -34,16 +34,41 @@ func run() error {
 	flag.StringVar(&cfg.StateDir, "state-dir", os.Getenv("MANUS_ACP_STATE_DIR"), "absolute directory for session metadata (default ~/.manus-acp/sessions)")
 	flag.StringVar(&cfg.Profile, "profile", os.Getenv("MANUS_AGENT_PROFILE"), "initial Manus profile (standard, lite, max, max-LEVEL, flex)")
 	flag.StringVar(&cfg.ProjectID, "project-id", os.Getenv("MANUS_PROJECT_ID"), "optional Manus project ID")
+	flag.BoolVar(&cfg.DiscoverDevices, "discover-devices", true, "list online execution devices in ACP configOptions (unless --device-id pins one)")
 	flag.StringVar(&cfg.DeviceID, "device-id", os.Getenv("MANUS_DEVICE_ID"), "online device ID (default cloud sandbox)")
 	flag.StringVar(&cfg.WorkingDirectory, "working-directory", os.Getenv("MANUS_WORKING_DIRECTORY"), "directory on the selected device (Desktop defaults to ACP cwd)")
 	flag.BoolVar(&cfg.Worktree, "worktree", false, "create a Git worktree on the selected Manus Desktop device")
 	flag.BoolVar(&cfg.AllowFileLinks, "allow-file-links", false, "upload explicit file:// resource links inside ACP cwd")
+	flag.StringVar(&cfg.FileLinkRoot, "file-link-root", os.Getenv("MANUS_FILE_LINK_ROOT"), "only read explicit file:// links under this absolute attachment directory, overriding --allow-file-links")
 	flag.DurationVar(&cfg.PollInterval, "poll-interval", 2*time.Second, "delay between message polls")
 	devices := flag.Bool("list-devices", false, "print registered Manus devices as JSON and exit")
+	account := flag.Bool("account", false, "print the authenticated Manus user as JSON and exit")
+	usage := flag.Bool("usage", false, "print available Manus credits and refresh details as JSON and exit")
+	history := flag.Bool("usage-history", false, "print a page of signed credit changes as JSON and exit")
+	limit := flag.Int("limit", 20, "records per --usage-history page (1-100)")
+	cursor := flag.String("cursor", "", "next_cursor from a previous --usage-history page")
 	version := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return errors.New("unexpected positional arguments, run manus-acp --help")
+	}
+	var commands int
+	for _, enabled := range []bool{*version, *devices, *account, *usage, *history} {
+		if enabled {
+			commands++
+		}
+	}
+	if commands > 1 {
+		return errors.New("choose only one of --version, --list-devices, --account, --usage or --usage-history")
+	}
+	var pageFlags bool
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "limit" || f.Name == "cursor" {
+			pageFlags = true
+		}
+	})
+	if !*history && pageFlags {
+		return errors.New("--limit and --cursor require --usage-history")
 	}
 	if *version {
 		fmt.Println("manus-acp", manusacp.Version)
@@ -57,18 +82,28 @@ func run() error {
 	cfg.APIKey = key
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if *devices {
+	if commands == 1 {
 		client, err := manus.New(cfg.BaseURL, cfg.APIKey)
 		if err != nil {
 			return err
 		}
-		list, err := client.Devices(ctx)
+		var data any
+		switch {
+		case *devices:
+			data, err = client.Devices(ctx)
+		case *account:
+			data, err = client.Account(ctx)
+		case *usage:
+			data, err = client.AvailableCredits(ctx)
+		case *history:
+			data, err = client.UsageHistory(ctx, *limit, *cursor)
+		}
 		if err != nil {
 			return err
 		}
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
-		return encoder.Encode(list)
+		return encoder.Encode(data)
 	}
 	agent, err := manusacp.New(cfg)
 	if err != nil {

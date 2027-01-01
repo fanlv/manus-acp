@@ -3,6 +3,7 @@ package manusacp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -26,16 +27,21 @@ type Config struct {
 	WorkingDirectory string
 	Worktree         bool
 	AllowFileLinks   bool
+	FileLinkRoot     string
+	DiscoverDevices  bool
 	PollInterval     time.Duration
 }
 
 type Agent struct {
-	api            *manus.Client
-	dir, profile   string
-	target         target
-	allowFileLinks bool
-	poll           time.Duration
-	loaded         sync.Map
+	api             *manus.Client
+	dir, profile    string
+	target          target
+	allowFileLinks  bool
+	fileLinkRoot    string
+	discoverDevices bool
+	devices         deviceCache
+	poll            time.Duration
+	loaded          sync.Map
 }
 
 var (
@@ -78,15 +84,20 @@ func New(cfg Config) (*Agent, error) {
 	if !filepath.IsAbs(cfg.StateDir) {
 		return nil, errors.New("state directory must be an absolute path")
 	}
+	if cfg.FileLinkRoot != "" && !filepath.IsAbs(cfg.FileLinkRoot) {
+		return nil, errors.New("file link root must be an absolute path")
+	}
 	if err := os.MkdirAll(cfg.StateDir, 0700); err != nil {
 		return nil, err
 	}
 	return &Agent{
-		api:            client,
-		dir:            cfg.StateDir,
-		profile:        cfg.Profile,
-		poll:           cfg.PollInterval,
-		allowFileLinks: cfg.AllowFileLinks,
+		api:             client,
+		dir:             cfg.StateDir,
+		profile:         cfg.Profile,
+		poll:            cfg.PollInterval,
+		allowFileLinks:  cfg.AllowFileLinks,
+		fileLinkRoot:    cfg.FileLinkRoot,
+		discoverDevices: cfg.DiscoverDevices,
 		target: target{
 			API:       client.BaseURL(),
 			ProjectID: cfg.ProjectID,
@@ -100,6 +111,12 @@ func New(cfg Config) (*Agent, error) {
 }
 
 func (a *Agent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
+	prompt := acp.PromptCapabilities{Image: true, Audio: true, EmbeddedContext: true,
+		Meta: map[string]json.RawMessage{taskExtension: json.RawMessage("true")}}
+	if a.fileLinkRoot != "" {
+		// Only the launcher can grant access to staged attachments outside cwd.
+		prompt.Meta["io.github.fanlv.manus-acp/fileLinks"] = json.RawMessage("true")
+	}
 	return acp.InitializeResponse{
 		ProtocolVersion: acp.ProtocolVersion(acp.WireProtocolVersion),
 		AgentInfo:       &acp.Implementation{Name: "manus-acp", Title: acp.Ptr("Manus"), Version: Version},
@@ -107,18 +124,18 @@ func (a *Agent) Initialize(context.Context, acp.InitializeRequest) (acp.Initiali
 		AgentCapabilities: acp.AgentCapabilities{
 			LoadSession:         true,
 			SessionCapabilities: acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}},
-			PromptCapabilities:  acp.PromptCapabilities{Image: true, Audio: true, EmbeddedContext: true},
+			PromptCapabilities:  prompt,
 		},
 	}, nil
 }
 
 // A model probe must never create a paid Manus task.
-func (a *Agent) NewSession(_ context.Context, req acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+func (a *Agent) NewSession(ctx context.Context, req acp.NewSessionRequest) (acp.NewSessionResponse, error) {
 	s, err := a.newSession(req.Cwd)
 	if err != nil {
 		return acp.NewSessionResponse{}, err
 	}
-	return acp.NewSessionResponse{SessionId: s.id, ConfigOptions: options(s.Profile)}, nil
+	return acp.NewSessionResponse{SessionId: s.id, ConfigOptions: a.sessionOptions(ctx, s)}, nil
 }
 
 func (a *Agent) restore(ctx context.Context, id acp.SessionId, cwd string, replay bool) ([]acp.SessionConfigOption, error) {
@@ -134,7 +151,7 @@ func (a *Agent) restore(ctx context.Context, id acp.SessionId, cwd string, repla
 		var history progress
 		before := s.state
 		s.LastEvent = ""
-		if err := a.readEvents(ctx, s, &history, true); err != nil {
+		if err := a.readEvents(ctx, s, &history, true, false); err != nil {
 			return nil, err
 		}
 		// Loading replays the entire transcript. Do not emit its tail again on
@@ -154,7 +171,7 @@ func (a *Agent) restore(ctx context.Context, id acp.SessionId, cwd string, repla
 		}
 	}
 	a.loaded.Store(id, true)
-	return options(s.Profile), nil
+	return a.sessionOptions(ctx, s), nil
 }
 
 func (a *Agent) ResumeSession(ctx context.Context, req acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {

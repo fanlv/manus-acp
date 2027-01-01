@@ -2,6 +2,7 @@ package manusacp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -21,23 +22,43 @@ func (a *Agent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptRe
 		return result, err
 	}
 	defer s.close()
-	if err = a.submit(ctx, s, req.Prompt); err != nil {
+	var opts taskOptions
+	if raw := req.Meta[taskExtension]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &opts); err != nil {
+			return result, acp.NewInvalidParams(err.Error())
+		}
+	}
+	if s.TaskID != "" && opts.ProjectID != "" && opts.ProjectID != first(s.BoundProject, s.Target.ProjectID) {
+		return result, acp.NewInvalidParams("Manus project changed, start a new session")
+	}
+	cmd := command(req.Prompt)
+	if opts.Interactive && len(cmd) > 0 && !isSync(cmd) {
+		return result, acp.NewInvalidParams("use the interactive confirmation to review an action")
+	}
+	var previous *int64
+	if s.TaskID == "" {
+		previous = acp.Ptr(int64(0))
+	} else if s.Status == "stopped" && !isSync(cmd) {
+		previous = s.Credits
+	}
+	if err = a.submit(ctx, s, req.Prompt, cmd, opts); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 		}
 		return result, err
 	}
-	result.StopReason, err = a.pollTask(ctx, s)
+	result.StopReason, err = a.pollTask(ctx, s, &opts)
 	if ctx.Err() != nil {
 		// The prompt context is already canceled. Give task.stop its own
 		// bounded lifetime and keep the session lock until Manus acknowledges.
-		if s.Status == "running" || s.Status == "background" {
+		if s.Status == "running" || s.Status == "background" || (s.Status == "waiting" && opts.Interactive) {
 			stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			if stopErr := a.api.Stop(stop, s.TaskID); stopErr != nil {
 				return result, fmt.Errorf("could not stop task %s: %w", s.link(), stopErr)
 			}
 			s.Status = "cancelled"
+			s.WaitEvent = ""
 			if err := s.save(); err != nil {
 				return result, err
 			}
@@ -45,23 +66,39 @@ func (a *Agent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptRe
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
 	if err != nil {
-		if s.Status == "running" || s.Status == "background" {
+		if s.Status == "running" || s.Status == "background" || (s.Status == "waiting" && opts.Interactive) {
 			return result, fmt.Errorf("send /manus sync to reconnect to %s: %w", s.link(), err)
 		}
 		return result, fmt.Errorf("%s: %w", s.link(), err)
 	}
-	return result, nil
+	if s.Credits != nil && s.Status == "stopped" {
+		result.Meta, err = reportCost(ctx, s, previous)
+	}
+	if err == nil && len(opts.Outputs) > 0 && s.Status == "stopped" {
+		if result.Meta == nil {
+			result.Meta = make(map[string]json.RawMessage)
+		}
+		result.Meta[taskExtension] = opts.value
+	}
+	return result, err
 }
 
-func (a *Agent) submit(ctx context.Context, s *session, blocks []acp.ContentBlock) error {
-	var cmd []string
+func command(blocks []acp.ContentBlock) []string {
 	if len(blocks) == 1 && blocks[0].Text != nil {
 		fields := strings.Fields(blocks[0].Text.Text)
 		if len(fields) > 0 && fields[0] == "/manus" {
-			cmd = fields
+			return fields
 		}
 	}
-	if len(cmd) == 2 && cmd[1] == "sync" {
+	return nil
+}
+
+func isSync(cmd []string) bool {
+	return len(cmd) == 2 && cmd[1] == "sync"
+}
+
+func (a *Agent) submit(ctx context.Context, s *session, blocks []acp.ContentBlock, cmd []string, opts taskOptions) error {
+	if isSync(cmd) {
 		if s.TaskID == "" {
 			return acp.NewInvalidParams("there is no Manus task to sync")
 		}
@@ -82,13 +119,13 @@ func (a *Agent) submit(ctx context.Context, s *session, blocks []acp.ContentBloc
 		if err := a.api.ApproveCommand(writeCtx, s.TaskID, s.ApprovalID); err != nil {
 			return err
 		}
-	case s.Status == "running" || s.Status == "background":
+	case s.Status == "running" || s.Status == "background" || (s.Status == "waiting" && opts.Interactive):
 		return fmt.Errorf("an earlier turn is still being tracked, send /manus sync before continuing: %s", s.link())
 	default:
 		var env *manus.Environment
 		var err error
 		if s.TaskID == "" {
-			env, err = a.api.Resolve(ctx, s.Target.Device, s.Cwd)
+			env, err = a.api.Resolve(ctx, s.device(), s.Cwd)
 			if err != nil {
 				return err
 			}
@@ -110,17 +147,19 @@ func (a *Agent) submit(ctx context.Context, s *session, blocks []acp.ContentBloc
 			return err
 		}
 		if s.TaskID == "" {
+			s.BoundProject = first(opts.ProjectID, s.Target.ProjectID)
 			s.TaskID, err = a.api.Create(writeCtx, manus.CreateRequest{
-				Message: msg, Profile: s.Profile, ProjectID: s.Target.ProjectID,
+				Message: msg, Profile: s.Profile, ProjectID: s.BoundProject, Schema: opts.schema(),
 				Environment: env, Interactive: true, AsyncTitle: true,
 			})
 		} else {
-			err = a.api.Send(writeCtx, s.TaskID, s.Profile, msg)
+			err = a.api.Send(writeCtx, s.TaskID, s.Profile, msg, opts.schema())
 		}
 		if err != nil {
 			return err
 		}
 	}
+	s.WaitEvent = ""
 	s.ApprovalID = ""
 	s.Status = "running"
 	if err := s.save(); err != nil {

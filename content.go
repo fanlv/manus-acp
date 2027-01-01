@@ -103,18 +103,22 @@ func (a *Agent) link(ctx context.Context, cwd string, r *acp.ContentBlockResourc
 	if u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") {
 		return manus.Part{}, errors.New("expected an HTTPS or local file URI")
 	}
-	if !a.allowFileLinks {
-		return manus.Part{}, errors.New("local file links disabled, embed the resource or enable --allow-file-links")
+	dir := a.fileLinkRoot
+	if dir == "" {
+		if !a.allowFileLinks {
+			return manus.Part{}, errors.New("local file links disabled, embed the resource or configure a file link root")
+		}
+		dir = cwd
 	}
 	name := filepath.FromSlash(u.Path)
 	if len(name) > 3 && name[0] == '\\' && name[2] == ':' {
 		name = name[1:]
 	} // Windows file:///C:/...
-	rel, err := filepath.Rel(cwd, name)
+	rel, err := filepath.Rel(dir, name)
 	if err != nil || !filepath.IsLocal(rel) {
-		return manus.Part{}, errors.New("attachment must be inside the session cwd")
+		return manus.Part{}, errors.New("attachment outside the allowed directory")
 	}
-	root, err := os.OpenRoot(cwd)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return manus.Part{}, err
 	}
@@ -131,5 +135,11 @@ func (a *Agent) link(ctx context.Context, cwd string, r *acp.ContentBlockResourc
 		return manus.Part{}, err
 	}
 	defer f.Close()
-	return a.api.Upload(ctx, filepath.Base(rel), f, info.Size())
+	// Staged files have generated disk names. Use the display name only
+	// for the upload record, never to open a local file.
+	display := r.Name
+	if strings.TrimSpace(display) == "" || display == "." || display == ".." || strings.ContainsAny(display, "/\\\x00\r\n") {
+		display = filepath.Base(rel)
+	}
+	return a.api.Upload(ctx, display, f, info.Size())
 }

@@ -27,12 +27,13 @@ type Environment struct {
 	Worktree  bool   `json:"worktree,omitempty"`
 }
 type CreateRequest struct {
-	Message     Message      `json:"message"`
-	Profile     string       `json:"agent_profile"`
-	ProjectID   string       `json:"project_id,omitempty"`
-	Interactive bool         `json:"interactive_mode"`
-	AsyncTitle  bool         `json:"async_title"`
-	Environment *Environment `json:"execution_environment,omitempty"`
+	Message     Message         `json:"message"`
+	Profile     string          `json:"agent_profile"`
+	ProjectID   string          `json:"project_id,omitempty"`
+	Interactive bool            `json:"interactive_mode"`
+	Schema      json.RawMessage `json:"structured_output_schema,omitempty"`
+	AsyncTitle  bool            `json:"async_title"`
+	Environment *Environment    `json:"execution_environment,omitempty"`
 }
 
 func (c *Client) Create(ctx context.Context, req CreateRequest) (string, error) {
@@ -48,11 +49,15 @@ func (c *Client) Create(ctx context.Context, req CreateRequest) (string, error) 
 	return resp.ID, nil
 }
 
-func (c *Client) Send(ctx context.Context, id, profile string, msg Message) error {
+func (c *Client) Send(ctx context.Context, id, profile string, msg Message, schema json.RawMessage) error {
 	var resp struct {
 		Status string `json:"status"`
 	}
-	if err := c.post(ctx, "task.sendMessage", map[string]any{"task_id": id, "message": msg, "agent_profile": profile}, &resp); err != nil {
+	payload := map[string]any{"task_id": id, "message": msg, "agent_profile": profile}
+	if len(schema) > 0 {
+		payload["structured_output_schema"] = schema
+	}
+	if err := c.post(ctx, "task.sendMessage", payload, &resp); err != nil {
 		return err
 	}
 	if resp.Status == "pending_owner_review" {
@@ -66,10 +71,14 @@ func (c *Client) Stop(ctx context.Context, id string) error {
 }
 
 func (c *Client) ApproveCommand(ctx context.Context, id, event string) error {
+	return c.Confirm(ctx, id, event, map[string]any{"accept": true})
+}
+
+func (c *Client) Confirm(ctx context.Context, id, event string, input map[string]any) error {
 	var res struct {
 		Confirmed bool `json:"confirmed"`
 	}
-	payload := map[string]any{"task_id": id, "event_id": event, "input": map[string]bool{"accept": true}}
+	payload := map[string]any{"task_id": id, "event_id": event, "input": input}
 	if err := c.post(ctx, "task.confirmAction", payload, &res); err != nil {
 		return err
 	}
@@ -80,8 +89,9 @@ func (c *Client) ApproveCommand(ctx context.Context, id, event string) error {
 }
 
 type Task struct {
-	Status     string `json:"status"`
-	Background bool   `json:"has_running_background_jobs"`
+	CreditUsage *int64 `json:"credit_usage,omitempty"`
+	Status      string `json:"status"`
+	Background  bool   `json:"has_running_background_jobs"`
 }
 
 func (c *Client) Detail(ctx context.Context, id string) (Task, error) {
@@ -96,15 +106,17 @@ func (c *Client) Detail(ctx context.Context, id string) (Task, error) {
 }
 
 type Attachment struct {
-	Filename string `json:"filename"`
-	URL      string `json:"url"`
-	Path     string `json:"path"`
+	ContentType string `json:"content_type"`
+	Filename    string `json:"filename"`
+	URL         string `json:"url"`
+	Path        string `json:"path"`
 }
 type EventMessage struct {
 	Content     string       `json:"content"`
 	Attachments []Attachment `json:"attachments"`
 	Question    struct {
 		Options []string `json:"options"`
+		Mode    string   `json:"selection_mode"`
 	} `json:"question_expectation"`
 }
 type Waiting struct {
@@ -123,12 +135,19 @@ type Tool struct {
 		Action string `json:"action"`
 	} `json:"message"`
 }
+type Extraction struct {
+	Success bool            `json:"success"`
+	Value   json.RawMessage `json:"value"`
+	Error   string          `json:"error"`
+}
+
 type Event struct {
-	ID        string       `json:"id"`
-	Type      string       `json:"type"`
-	User      EventMessage `json:"user_message"`
-	Assistant EventMessage `json:"assistant_message"`
-	Error     struct {
+	Extraction *Extraction  `json:"structured_output_result"`
+	ID         string       `json:"id"`
+	Type       string       `json:"type"`
+	User       EventMessage `json:"user_message"`
+	Assistant  EventMessage `json:"assistant_message"`
+	Error      struct {
 		Type    string `json:"error_type"`
 		Content string `json:"content"`
 	} `json:"error_message"`
@@ -191,21 +210,32 @@ func (c *Client) Events(ctx context.Context, task, after string, visit func(Even
 	}
 }
 
-// Command reads the actual confirmation target, not a model-generated summary.
-func (c *Client) Command(ctx context.Context, task, event string) (command, cwd string, err error) {
+// Target reads the actual confirmation target, not a model-generated summary.
+func (c *Client) Target(ctx context.Context, task, event string) (Event, error) {
 	q := url.Values{"task_id": {task}, "start_event_id": {event}, "limit": {"1"}, "verbose": {"true"}, "order": {"asc"}}
 	var p page
 	if err := c.get(ctx, "task.listMessages", q, &p); err != nil {
+		return Event{}, err
+	}
+	if len(p.Messages) != 1 || p.Messages[0].ID != event {
+		return Event{}, fmt.Errorf("missing Manus event %s", event)
+	}
+	return p.Messages[0], nil
+}
+
+func (c *Client) Command(ctx context.Context, task, event string) (command, cwd string, err error) {
+	target, err := c.Target(ctx, task, event)
+	if err != nil {
 		return "", "", err
 	}
-	if len(p.Messages) != 1 || p.Messages[0].ID != event || p.Messages[0].Type != "tool_used" || p.Messages[0].Tool.Tool != "terminal" {
+	if target.Type != "tool_used" || target.Tool.Tool != "terminal" {
 		return "", "", fmt.Errorf("expected a terminal event for %s", event)
 	}
 	var params struct {
 		Command string `json:"command"`
 		Cwd     string `json:"cwd"`
 	}
-	if err := json.Unmarshal(p.Messages[0].Tool.Params, &params); err != nil || params.Command == "" {
+	if err := json.Unmarshal(target.Tool.Params, &params); err != nil || params.Command == "" {
 		return "", "", errors.New("missing terminal command")
 	}
 	return params.Command, params.Cwd, nil
