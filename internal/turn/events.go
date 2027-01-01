@@ -19,7 +19,7 @@ const (
 // and are intentionally excluded from the session file.
 type progress struct {
 	wait       manus.Waiting
-	question   manus.EventMessage
+	question   manus.AssistantMessage
 	questionID string
 	extraction *manus.Extraction
 	failure    string
@@ -60,7 +60,7 @@ func trackReply(s *session.Session, e manus.Event) {
 		s.PendingReplyAt = nil
 		return
 	}
-	at := e.Timestamp / 1000
+	at := int64(e.Timestamp) / 1000
 	s.PendingReplyAt = &at
 }
 

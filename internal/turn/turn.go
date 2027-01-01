@@ -4,13 +4,12 @@ package turn
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/content"
 	"github.com/fanlv/manus-acp/internal/manus"
 	"github.com/fanlv/manus-acp/internal/session"
@@ -27,18 +26,18 @@ func (r *Runner) Prompt(ctx context.Context, s *session.Session, req acp.PromptR
 	var result acp.PromptResponse
 	opts, err := parseOptions(req.Meta[TaskExtension])
 	if err != nil {
-		return result, acp.NewInvalidParams(err.Error())
+		return result, acp.ErrInvalidParams(err.Error())
 	}
 	if s.TaskID != "" && opts.ProjectID != "" && opts.ProjectID != cmp.Or(s.BoundProject, s.Target.ProjectID) {
-		return result, acp.NewInvalidParams("Manus project changed, start a new session")
+		return result, acp.ErrInvalidParams("Manus project changed, start a new session")
 	}
 	cmd := command(req.Prompt)
 	if opts.Interactive && len(cmd) > 0 && !isSync(cmd) {
-		return result, acp.NewInvalidParams("use the interactive confirmation to review an action")
+		return result, acp.ErrInvalidParams("use the interactive confirmation to review an action")
 	}
 	var previous *int64
 	if s.TaskID == "" {
-		previous = acp.Ptr(int64(0))
+		previous = new(int64)
 	} else if s.Status == "stopped" && !isSync(cmd) {
 		previous = s.Credits
 	}
@@ -71,7 +70,7 @@ func (r *Runner) Prompt(ctx context.Context, s *session.Session, req acp.PromptR
 	}
 	if err == nil && opts.value != nil {
 		if result.Meta == nil {
-			result.Meta = make(map[string]json.RawMessage)
+			result.Meta = make(map[string]any)
 		}
 		result.Meta[TaskExtension] = opts.value
 	}
@@ -112,7 +111,7 @@ func isSync(cmd []string) bool {
 func (r *Runner) submit(ctx context.Context, s *session.Session, blocks []acp.ContentBlock, cmd []string, opts taskOptions) error {
 	if isSync(cmd) {
 		if s.TaskID == "" {
-			return acp.NewInvalidParams("there is no Manus task to sync")
+			return acp.ErrInvalidParams("there is no Manus task to sync")
 		}
 		return nil
 	}
@@ -172,14 +171,14 @@ func (r *Runner) submit(ctx context.Context, s *session.Session, blocks []acp.Co
 
 func (r *Runner) approve(ctx context.Context, s *session.Session, cmd []string) error {
 	if len(cmd) != 3 || cmd[1] != "approve" || s.Status != "waiting" || s.ApprovalID == "" || cmd[2] != s.ApprovalID {
-		return acp.NewInvalidParams("expected /manus sync or /manus approve <pending terminal event ID>")
+		return acp.ErrInvalidParams("expected /manus sync or /manus approve <pending terminal event ID>")
 	}
 	changed, err := r.waitChanged(ctx, s, manus.Waiting{Type: "terminalExecute", ID: s.ApprovalID})
 	if err != nil {
 		return err
 	}
 	if changed {
-		return acp.NewInvalidParams("the pending action changed, send /manus sync before approving")
+		return acp.ErrInvalidParams("the pending action changed, send /manus sync before approving")
 	}
 	if err := r.API.ApproveCommand(context.WithoutCancel(ctx), s.TaskID, s.ApprovalID); err != nil {
 		return err

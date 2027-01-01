@@ -10,20 +10,16 @@ import (
 	"time"
 )
 
-type fileRecord struct {
-	File struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
-		Error  string `json:"error_message"`
-	} `json:"file"`
-	UploadURL string `json:"upload_url"`
-}
-
 func (c *Client) Upload(ctx context.Context, filename string, r io.Reader, size int64) (Part, error) {
 	if size < 0 || size > 512<<20 {
 		return Part{}, errors.New("file exceeds the Manus upload limit of 512 MiB")
 	}
-	var upload fileRecord
+	var upload struct {
+		File struct {
+			ID string `json:"id"`
+		} `json:"file"`
+		UploadURL string `json:"upload_url"`
+	}
 	if err := c.post(ctx, "file.upload", map[string]string{"filename": filename}, &upload); err != nil {
 		return Part{}, err
 	}
@@ -56,7 +52,12 @@ func (c *Client) Upload(ctx context.Context, filename string, r io.Reader, size 
 	check, stop := context.WithTimeout(ctx, time.Minute)
 	defer stop()
 	for {
-		var info fileRecord
+		var info struct {
+			File struct {
+				Status string `json:"status"`
+				Error  string `json:"error_message"`
+			} `json:"file"`
+		}
 		if err := c.get(check, "file.detail", url.Values{"file_id": {id}}, &info); err != nil {
 			return Part{}, err
 		}

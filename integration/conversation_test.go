@@ -71,7 +71,7 @@ func TestConversation(t *testing.T) {
 		t.Fatal("probe contacted Manus")
 	}
 	out := p.turn("first request")
-	for _, want := range []string{"Format?", "CSV", `"sessionUpdate":"plan"`, `"sessionUpdate":"tool_call"`} {
+	for _, want := range []string{"Format?", "CSV", `"sessionUpdate":"plan"`, `"sessionUpdate":"tool_call"`, `"io.github.fanlv.manus-acp/toolName":"browser"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s: %s", want, out)
 		}
@@ -106,38 +106,59 @@ func TestConversation(t *testing.T) {
 }
 
 func TestCancel(t *testing.T) {
-	polling := make(chan struct{}, 1)
-	var stopped atomic.Int32
+	// Two prompts share a connection. Only the selected task may be stopped.
+	polling := make(chan string, 2)
+	finish := make(chan struct{})
+	var created, stopped atomic.Int32
 	cfg := mock(t, func(r *http.Request) string {
 		switch r.URL.Path {
 		case "/v2/task.create":
-			return `{"ok":true,"task_id":"task2"}`
+			return fmt.Sprintf(`{"ok":true,"task_id":"task%d"}`, created.Add(1))
 		case "/v2/task.listMessages":
-			polling <- struct{}{}
-			<-r.Context().Done()
-			return ""
-		case "/v2/task.stop":
-			data, _ := io.ReadAll(r.Body)
-			if string(data) != `{"task_id":"task2"}` {
-				t.Errorf("stop: %s", data)
+			task := r.URL.Query().Get("task_id")
+			polling <- task
+			select {
+			case <-r.Context().Done():
+				return ""
+			case <-finish:
+				return `{"ok":true,"messages":[{"id":"end","type":"status_update","status_update":{"agent_status":"stopped"}}]}`
 			}
+		case "/v2/task.detail":
+			return `{"ok":true,"task":{"status":"stopped"}}`
+		case "/v2/task.stop":
+			checkBody(t, r, object{"task_id": "task2"})
 			stopped.Add(1)
 			return `{"ok":true}`
 		}
 		return unexpected(t, r)
 	})
 	p := connect(t, cfg)
-	p.start()
-	p.send("session/prompt", p.prompt("long task"))
-	select {
-	case <-polling:
-	case <-time.After(3 * time.Second):
-		t.Fatal("poll never started")
+	begin := func(task string) {
+		t.Helper()
+		p.start()
+		p.send("session/prompt", p.prompt("long task"))
+		select {
+		case id := <-polling:
+			if id != task {
+				t.Fatalf("polling %s, want %s", id, task)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("poll never started")
+		}
 	}
+	begin("task1")
+	first, requestID := p.id, p.seq
+	begin("task2")
 	p.send("session/cancel", object{"sessionId": p.id})
 	res, _ := p.read()
 	if !strings.Contains(asJSON(res), `"stopReason":"cancelled"`) || stopped.Load() != 1 {
 		t.Fatalf("cancel: %v stops=%d", res, stopped.Load())
+	}
+	p.id = first
+	close(finish)
+	res, _ = p.readResponse(requestID)
+	if !strings.Contains(asJSON(res), `"stopReason":"end_turn"`) || stopped.Load() != 1 {
+		t.Fatalf("other session was cancelled: %v stops=%d", res, stopped.Load())
 	}
 }
 

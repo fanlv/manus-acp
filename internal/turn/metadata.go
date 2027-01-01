@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 	"github.com/fanlv/manus-acp/internal/session"
 )
@@ -23,10 +23,14 @@ type taskOptions struct {
 	value       json.RawMessage
 }
 
-func parseOptions(raw json.RawMessage) (taskOptions, error) {
+func parseOptions(value any) (taskOptions, error) {
 	var opts taskOptions
-	if len(raw) == 0 {
+	if value == nil {
 		return opts, nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return opts, err
 	}
 	if err := json.Unmarshal(raw, &opts); err != nil {
 		return opts, err
@@ -87,7 +91,7 @@ func (o *taskOptions) setResult(result *manus.Extraction) error {
 
 // Manus reports cumulative task credits, not token counts or a cash price.
 // The first known reading for an older session cannot be attributed to a turn.
-func reportCost(ctx context.Context, s *session.Session, previous *int64) (map[string]json.RawMessage, error) {
+func reportCost(ctx context.Context, s *session.Session, previous *int64) (map[string]any, error) {
 	total := *s.Credits
 	usage := struct {
 		TaskID          string `json:"taskId"`
@@ -96,16 +100,13 @@ func reportCost(ctx context.Context, s *session.Session, previous *int64) (map[s
 		TokensAvailable bool   `json:"tokensAvailable"`
 	}{TaskID: s.TaskID, Total: total}
 	if previous != nil {
-		usage.Delta = acp.Ptr(total - *previous)
+		delta := total - *previous
+		usage.Delta = &delta
 	}
-	data, err := json.Marshal(usage)
-	if err != nil {
-		return nil, err
-	}
-	meta := map[string]json.RawMessage{"io.github.fanlv.manus-acp/usage": data}
-	err = s.Notify(ctx, acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{
-		SessionUpdate: "usage_update", Meta: meta,
+	meta := map[string]any{"io.github.fanlv.manus-acp/usage": usage}
+	err := s.Notify(ctx, acp.NewSessionUpdateUsageUpdate(acp.UsageUpdate{
+		Meta: meta,
 		Cost: &acp.Cost{Amount: float64(total), Currency: "credits"},
-	}})
+	}))
 	return meta, err
 }

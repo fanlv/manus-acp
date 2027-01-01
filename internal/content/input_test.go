@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 )
 
@@ -59,7 +59,7 @@ func TestAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	resource := func(file string) acp.ContentBlock {
-		return acp.ContentBlock{ResourceLink: &acp.ContentBlockResourceLink{Uri: (&url.URL{Scheme: "file", Path: filepath.ToSlash(file)}).String()}}
+		return acp.NewContentBlockResourceLink(acp.ResourceLink{URI: (&url.URL{Scheme: "file", Path: filepath.ToSlash(file)}).String()})
 	}
 	if _, err := files.Message(t.Context(), client, dir, []acp.ContentBlock{resource(file)}); err == nil {
 		t.Fatal("access enabled by default")

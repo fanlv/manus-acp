@@ -16,9 +16,13 @@ type Attachment struct {
 }
 
 type EventMessage struct {
-	Content      string       `json:"content"`
-	DeliveryKind string       `json:"delivery_kind"`
-	Attachments  []Attachment `json:"attachments"`
+	Content     string       `json:"content"`
+	Attachments []Attachment `json:"attachments"`
+}
+
+type AssistantMessage struct {
+	EventMessage
+	DeliveryKind string `json:"delivery_kind"`
 	Question     struct {
 		Options []string `json:"options"`
 		Mode    string   `json:"selection_mode"`
@@ -50,12 +54,12 @@ type Extraction struct {
 }
 
 type Event struct {
-	Extraction *Extraction  `json:"structured_output_result"`
-	ID         string       `json:"id"`
-	Type       string       `json:"type"`
-	Timestamp  int64        `json:"timestamp"` // Unix milliseconds
-	User       EventMessage `json:"user_message"`
-	Assistant  EventMessage `json:"assistant_message"`
+	Extraction *Extraction      `json:"structured_output_result"`
+	ID         string           `json:"id"`
+	Type       string           `json:"type"`
+	Timestamp  timestamp        `json:"timestamp"` // Unix milliseconds
+	User       EventMessage     `json:"user_message"`
+	Assistant  AssistantMessage `json:"assistant_message"`
 	Error      struct {
 		Type    string `json:"error_type"`
 		Content string `json:"content"`

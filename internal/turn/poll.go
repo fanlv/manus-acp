@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 	"github.com/fanlv/manus-acp/internal/session"
 )
@@ -114,7 +114,7 @@ func (r *Runner) refreshStatus(ctx context.Context, s *session.Session, p *progr
 		return err
 	}
 	if s.PendingReplyAt != nil && task.Status != "running" {
-		updated := max(task.UpdatedAt, task.LastActivityAt)
+		updated := int64(max(task.UpdatedAt, task.LastActivityAt))
 		if updated > 0 && updated < *s.PendingReplyAt {
 			// A persistently old snapshot must neither end the turn nor
 			// leave the client polling forever. Keep the cursor for sync.

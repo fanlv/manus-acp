@@ -3,7 +3,7 @@ module github.com/fanlv/manus-acp
 go 1.25.0
 
 require (
-	github.com/caelis-labs/acp-go-sdk v1.10.0
+	github.com/eino-contrib/acp v0.0.4
 	github.com/gofrs/flock v0.12.1
 )
 

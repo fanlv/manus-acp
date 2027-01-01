@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	manusacp "github.com/fanlv/manus-acp"
@@ -66,14 +67,21 @@ func TestCommandOptions(t *testing.T) {
 func TestReadOnlyCommands(t *testing.T) {
 	t.Setenv("MANUS_API_KEY_FILE", "")
 	t.Setenv("MANUS_API_KEY", "fake")
+	const user = `"user_id":"test","name":"Test","email":"test@example.org","avatar_url":"https://example.org/avatar"`
+	const wallet = `"total_credits":12,"free_credits":1,"periodic_credits":2,"addon_credits":3,"pro_monthly_credits":4,"event_credits":5,"refresh_credits":6,"max_refresh_credits":7,"next_refresh_time":"1767225600","refresh_interval":"daily","current_period_end":"1767312000"`
+	const device = `[{"device_id":"mac","name":"Computer","kind":"desktop","state":"online","folders":[{"path":"/work"}]}]`
+	const history = `{"data":[{"task_id":"task","title":"Example","credits":-3,"created_at":"1767225600","type":"cost","collaborate_infos":[{"user_id":"u","user_name":"User","credits":-3}]},{"credits":2,"created_at":1767225601,"type":"refund"}],"has_more":true,"next_cursor":"abc"}`
 	for _, tc := range []struct {
 		args                 []string
 		path, response, want string
 	}{
-		{[]string{"--account"}, "user.me", `{"ok":true,"user_id":"test"}`, `{"user_id":"test"}`},
+		{[]string{"--account"}, "user.me", `{"ok":true,` + user + `}`, `{` + user + `}`},
 		{[]string{"--usage"}, "usage.availableCredits", `{"ok":true,"total_credits":0}`, `{"total_credits":0}`},
-		{[]string{"--usage-history", "--limit", "5", "--cursor", "a+b"}, "usage.list?cursor=a%2Bb&limit=5", `{"ok":true,"data":[],"has_more":true,"next_cursor":"abc"}`, `{"data":[],"has_more":true,"next_cursor":"abc"}`},
+		{[]string{"--usage"}, "usage.availableCredits", `{"ok":true,` + wallet + `}`, `{` + wallet + `}`},
+		{[]string{"--usage-history", "--limit", "5", "--cursor", "a+b"}, "usage.list?cursor=a%2Bb&limit=5",
+			`{"ok":true,` + history[1:], strings.Replace(history, `"1767225600"`, "1767225600", 1)},
 		{[]string{"--list-devices"}, "device.list?limit=100", `{"ok":true,"data":[]}`, `[]`},
+		{[]string{"--list-devices"}, "device.list?limit=100", `{"ok":true,"data":` + device + `}`, device},
 	} {
 		t.Run(tc.args[0], func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

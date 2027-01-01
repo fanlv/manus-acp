@@ -64,6 +64,27 @@ type envelope struct {
 	} `json:"error"`
 }
 
+// Manus sends Unix times both as JSON integers and as quoted decimal
+// integers. Preserve the API's units and emit an integer to ACP and CLI clients.
+type timestamp int64
+
+func (t *timestamp) UnmarshalJSON(data []byte) error {
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return fmt.Errorf("decode Manus timestamp: %w", err)
+	}
+	if number == "" { // null
+		*t = 0
+		return nil
+	}
+	value, err := number.Int64()
+	if err != nil {
+		return fmt.Errorf("decode Manus timestamp: %w", err)
+	}
+	*t = timestamp(value)
+	return nil
+}
+
 func (c *Client) post(ctx context.Context, method string, body, out any) error {
 	data, err := json.Marshal(body)
 	if err != nil {

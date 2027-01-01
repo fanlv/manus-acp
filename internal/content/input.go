@@ -2,6 +2,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -13,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 )
 
@@ -39,10 +40,10 @@ func (files Files) Message(ctx context.Context, api *manus.Client, cwd string, b
 			part, err = inline("voice", "audio", b.Audio.Data, b.Audio.MimeType)
 		case b.Resource != nil && b.Resource.Resource.TextResourceContents != nil:
 			r := b.Resource.Resource.TextResourceContents
-			part, err = inlineText(filename(r.Uri), r.Text, value(r.MimeType, "text/plain"))
+			part, err = inlineText(filename(r.URI), r.Text, cmp.Or(r.MimeType, "text/plain"))
 		case b.Resource != nil && b.Resource.Resource.BlobResourceContents != nil:
 			r := b.Resource.Resource.BlobResourceContents
-			part, err = inline("file", filename(r.Uri), r.Blob, value(r.MimeType, "application/octet-stream"))
+			part, err = inline("file", filename(r.URI), r.Blob, cmp.Or(r.MimeType, "application/octet-stream"))
 		case b.ResourceLink != nil:
 			part, err = files.link(ctx, api, cwd, b.ResourceLink)
 		default:
@@ -54,16 +55,9 @@ func (files Files) Message(ctx context.Context, api *manus.Client, cwd string, b
 		msg.Content = append(msg.Content, part)
 	}
 	if len(msg.Content) == 0 {
-		return msg, acp.NewInvalidParams("prompt requires text or an attachment")
+		return msg, acp.ErrInvalidParams("prompt requires text or an attachment")
 	}
 	return msg, nil
-}
-
-func value(s *string, fallback string) string {
-	if s == nil || *s == "" {
-		return fallback
-	}
-	return *s
 }
 
 func filename(uri string) string {
@@ -147,12 +141,12 @@ func inlinePart(kind, name, media string) (manus.Part, error) {
 }
 
 func (files Files) link(ctx context.Context, api *manus.Client, cwd string, r *acp.ContentBlockResourceLink) (manus.Part, error) {
-	u, err := url.Parse(r.Uri)
+	u, err := url.Parse(r.URI)
 	if err != nil || u.User != nil {
 		return manus.Part{}, errors.New("invalid resource link")
 	}
 	if u.Scheme == "https" && u.Hostname() != "" {
-		return manus.Part{Type: "file", FileURL: r.Uri, Filename: filename(r.Uri), MIMEType: value(r.MimeType, "")}, nil
+		return manus.Part{Type: "file", FileURL: r.URI, Filename: filename(r.URI), MIMEType: r.MimeType}, nil
 	}
 	if u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") {
 		return manus.Part{}, errors.New("expected an HTTPS or local file URI")

@@ -12,13 +12,16 @@ import (
 	"os/signal"
 	"syscall"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
-	"github.com/caelis-labs/acp-go-sdk/transport/stdio"
+	"github.com/eino-contrib/acp"
+	"github.com/eino-contrib/acp/conn"
+	"github.com/eino-contrib/acp/transport/stdio"
 	manusacp "github.com/fanlv/manus-acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 )
 
 func main() {
+	// The SDK's default debug log includes complete prompts and attachments.
+	acp.SetLogger(nil, acp.LevelWarn)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, flag.CommandLine, os.Args[1:], os.Stdout); err != nil {
@@ -68,8 +71,15 @@ func serve(ctx context.Context, cfg manusacp.Config) error {
 		return err
 	}
 	const frame = 64 << 20
-	err = stdio.ServeAgent(ctx, agent, acp.ConnectionOptions{MaxFrameSize: frame, MaxNotificationBytes: frame})
-	if errors.Is(err, acp.ErrPeerClosed) || errors.Is(err, context.Canceled) {
+	transport := stdio.NewTransport(os.Stdin, os.Stdout, stdio.WithMaxMessageSize(frame))
+	client := conn.NewAgentConnectionFromTransport(agent, transport)
+	agent.SetClientConnection(client)
+	defer client.Close()
+	if err = client.Start(ctx); err == nil {
+		<-client.Done()
+		err = client.Err()
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 		return nil
 	}
 	return err

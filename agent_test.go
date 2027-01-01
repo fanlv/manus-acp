@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	adapter "github.com/fanlv/manus-acp"
 )
 

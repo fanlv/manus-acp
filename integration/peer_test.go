@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp/conn"
+	"github.com/eino-contrib/acp/transport/stdio"
 	adapter "github.com/fanlv/manus-acp"
 )
 
@@ -25,6 +26,7 @@ type peer struct {
 	seq     int
 	id      string
 	cwd     string
+	timeout time.Duration
 	confirm func(object) object
 	net.Conn
 }
@@ -36,12 +38,18 @@ func connect(t *testing.T, cfg adapter.Config) *peer {
 		t.Fatal(err)
 	}
 	wire, client := net.Pipe()
-	agent, err := acp.NewAgentSideConnectionWithOptions(a, wire, wire, acp.ConnectionOptions{})
-	if err != nil {
+	agent := conn.NewAgentConnectionFromTransport(a, stdio.NewTransport(wire, wire))
+	a.SetClientConnection(agent)
+	t.Cleanup(func() { client.Close(); agent.Close() })
+	if err := agent.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Close(); agent.Close() })
-	p := &peer{t: t, enc: json.NewEncoder(client), dec: json.NewDecoder(client), Conn: client, cwd: cfg.StateDir}
+	return initialize(t, client, cfg.StateDir, 6*time.Second)
+}
+
+func initialize(t *testing.T, client net.Conn, cwd string, timeout time.Duration) *peer {
+	t.Helper()
+	p := &peer{t: t, enc: json.NewEncoder(client), dec: json.NewDecoder(client), Conn: client, cwd: cwd, timeout: timeout}
 	res, _ := p.call("initialize", object{"protocolVersion": 1, "clientInfo": object{"name": "test-client", "version": "0.1.0"}})
 	if res["protocolVersion"] != float64(1) || !strings.Contains(asJSON(res), `"resume":{}`) {
 		t.Fatalf("initialize: %v", res)
@@ -53,7 +61,7 @@ func asJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func (p *peer) send(method string, params object) {
 	p.t.Helper()
-	p.SetDeadline(time.Now().Add(6 * time.Second))
+	p.SetDeadline(time.Now().Add(p.timeout))
 	req := object{"jsonrpc": "2.0", "method": method, "params": params}
 	if method != "session/cancel" {
 		p.seq++
@@ -65,12 +73,16 @@ func (p *peer) send(method string, params object) {
 }
 
 func (p *peer) read() (object, string) {
+	return p.readResponse(p.seq)
+}
+
+func (p *peer) readResponse(id int) (object, string) {
 	p.t.Helper()
 	var updates []string
 	for {
 		var res object
 		if err := p.dec.Decode(&res); err != nil {
-			p.t.Fatalf("read request %d: %v, updates %v", p.seq, err, updates)
+			p.t.Fatalf("read request %d: %v, updates %v", id, err, updates)
 		}
 		if res["method"] == "_manus/confirm" && p.confirm != nil {
 			card := res["params"].(object)
@@ -91,7 +103,7 @@ func (p *peer) read() (object, string) {
 			updates = append(updates, asJSON(params["update"]))
 			continue
 		}
-		if res["id"] != float64(p.seq) {
+		if res["id"] != float64(id) {
 			p.t.Fatalf("unexpected RPC: %v", res)
 		}
 		return res, strings.Join(updates, "\n")
@@ -144,6 +156,14 @@ func mock(t *testing.T, handler func(*http.Request) string) adapter.Config {
 	}))
 	t.Cleanup(server.Close)
 	return adapter.Config{StateDir: t.TempDir(), APIKey: "test-only-key", BaseURL: server.URL, PollInterval: 10 * time.Millisecond}
+}
+
+func checkBody(t *testing.T, r *http.Request, want object) {
+	t.Helper()
+	var body object
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || asJSON(body) != asJSON(want) {
+		t.Errorf("%s got %v, want %v (%v)", r.URL.Path, body, want, err)
+	}
 }
 
 func unexpected(t *testing.T, r *http.Request) string {

@@ -4,22 +4,28 @@ import (
 	"context"
 	"strings"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/session"
 )
 
+func selectOption(id acp.SessionConfigID, name string, category acp.SessionConfigOptionCategory, current string, items []acp.SessionConfigSelectOption) acp.SessionConfigOption {
+	return acp.NewSessionConfigOptionSelect(acp.SessionConfigOptionSelect{
+		ID: &id, Name: &name, Category: &category,
+		SessionConfigSelect: acp.SessionConfigSelect{
+			CurrentValue: acp.SessionConfigValueID(current),
+			Options:      acp.NewSessionConfigSelectOptionsSessionConfigSelectOptionList(items),
+		},
+	})
+}
+
 func selector(id, name, current string, items ...string) acp.SessionConfigOption {
-	options := make(acp.SessionConfigSelectOptionsUngrouped, 0, len(items))
+	options := make([]acp.SessionConfigSelectOption, 0, len(items))
 	for _, value := range items {
 		options = append(options, acp.SessionConfigSelectOption{
-			Value: acp.SessionConfigValueId(value), Name: strings.ToUpper(value[:1]) + value[1:],
+			Value: acp.SessionConfigValueID(value), Name: strings.ToUpper(value[:1]) + value[1:],
 		})
 	}
-	sel := acp.NewSessionConfigOptionSelect(acp.SessionConfigValueId(current), acp.SessionConfigSelectOptions{Ungrouped: &options})
-	sel.Select.Id = acp.SessionConfigId(id)
-	sel.Select.Name = name
-	sel.Select.Category = acp.Ptr(acp.SessionConfigOptionCategory(id))
-	return sel
+	return selectOption(acp.SessionConfigID(id), name, acp.SessionConfigOptionCategory(id), current, options)
 }
 
 func options(profile string) []acp.SessionConfigOption {
@@ -36,42 +42,40 @@ func options(profile string) []acp.SessionConfigOption {
 
 func (a *Agent) SetSessionConfigOption(ctx context.Context, req acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
 	var res acp.SetSessionConfigOptionResponse
-	v := req.ValueId
-	if v == nil {
-		return res, acp.NewInvalidParams("expected a select option")
+	v := req.ValueID
+	if v == nil || v.SessionID == nil || v.ConfigID == nil || v.Value == nil {
+		return res, acp.ErrInvalidParams("expected a select option")
 	}
-	s, err := a.sessions.Open(v.SessionId)
+	s, err := a.sessions.Open(*v.SessionID)
 	if err != nil {
 		return res, err
 	}
 	defer s.Close()
-	val := string(v.Value)
-	switch v.ConfigId {
+	val := string(*v.Value)
+	switch *v.ConfigID {
 	case "execution_device":
 		if err := a.selectDevice(ctx, s, val); err != nil {
 			return res, err
 		}
 	case "model":
 		if !session.ValidProfile(val) || strings.Contains(val, "-") {
-			return res, acp.NewInvalidParams("unknown Manus model")
+			return res, acp.ErrInvalidParams("unknown Manus model")
 		}
 		if val != "max" || !strings.HasPrefix(s.Profile, "max") {
 			s.Profile = val
 		}
 	case "thought_level":
 		if !strings.HasPrefix(s.Profile, "max") || !session.ValidProfile("max-"+val) {
-			return res, acp.NewInvalidParams("expected a supported Max thinking level")
+			return res, acp.ErrInvalidParams("expected a supported Max thinking level")
 		}
 		s.Profile = "max-" + val
 	default:
-		return res, acp.NewInvalidParams("unknown configId")
+		return res, acp.ErrInvalidParams("unknown configId")
 	}
 	if err := s.Save(); err != nil {
 		return res, err
 	}
 	res.ConfigOptions = a.sessionOptions(ctx, s)
-	err = s.Notify(ctx, acp.SessionUpdate{ConfigOptionUpdate: &acp.SessionConfigOptionUpdate{
-		SessionUpdate: "config_option_update", ConfigOptions: res.ConfigOptions,
-	}})
+	err = s.Notify(ctx, acp.NewSessionUpdateConfigOptionUpdate(acp.ConfigOptionUpdate{ConfigOptions: res.ConfigOptions}))
 	return res, err
 }

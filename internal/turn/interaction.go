@@ -9,14 +9,15 @@ import (
 	"strings"
 	"time"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
+	"github.com/fanlv/manus-acp/internal/content"
 	"github.com/fanlv/manus-acp/internal/manus"
 	"github.com/fanlv/manus-acp/internal/session"
 )
 
 func (r *Runner) handleWait(ctx context.Context, s *session.Session, p *progress, interactive, unchanged bool) error {
 	if !interactive && unchanged {
-		return s.Notify(ctx, acp.UpdateAgentMessageText("Manus is still waiting for your input: "+s.Link()))
+		return s.Notify(ctx, content.AgentText("Manus is still waiting for your input: "+s.Link()))
 	}
 	// An interrupted page may already have advanced past the waiting event.
 	if p.wait.Type == "" && s.WaitEvent != "" {
@@ -43,7 +44,7 @@ func (r *Runner) handleWait(ctx context.Context, s *session.Session, p *progress
 }
 
 type interaction struct {
-	SessionID   acp.SessionId `json:"sessionId"`
+	SessionID   acp.SessionID `json:"sessionId"`
 	Kind        string        `json:"kind"`
 	Description string        `json:"description,omitempty"`
 	Options     []string      `json:"options,omitempty"`
@@ -97,11 +98,7 @@ func (r *Runner) interact(ctx context.Context, s *session.Session, p *progress) 
 		return err
 	}
 	w := p.wait
-	peer, ok := acp.AgentSideConnectionFromContext(ctx)
-	if !ok {
-		return errors.New("missing ACP connection")
-	}
-	raw, err := peer.CallExtension(ctx, "_manus/confirm", card)
+	raw, err := s.Confirm(ctx, card)
 	if err != nil {
 		return err
 	}
@@ -149,7 +146,7 @@ func (r *Runner) interact(ctx context.Context, s *session.Session, p *progress) 
 	if err = s.BeginTurn(awaitingEvent); err != nil {
 		return err
 	}
-	return s.Notify(ctx, acp.UpdateAgentMessageText(summary+"\n\n"))
+	return s.Notify(ctx, content.AgentText(summary+"\n\n"))
 }
 
 // Check both kinds of approval against the latest events. Do not advance
@@ -178,7 +175,7 @@ func (r *Runner) waiting(ctx context.Context, s *session.Session, w manus.Waitin
 		if answered {
 			return nil
 		}
-		return s.Notify(ctx, acp.UpdateAgentMessageText(cmp.Or(w.Description, "Please answer the question in Manus: "+s.Link())))
+		return s.Notify(ctx, content.AgentText(cmp.Or(w.Description, "Please answer the question in Manus: "+s.Link())))
 	}
 	// Some ACP clients automatically allow permission requests. Only a new
 	// user prompt with this exact event ID may approve this one command.
@@ -186,7 +183,7 @@ func (r *Runner) waiting(ctx context.Context, s *session.Session, w manus.Waitin
 		command, dir, err := r.API.Command(ctx, s.TaskID, w.ID)
 		if err == nil {
 			text := fmt.Sprintf("Manus requests a terminal command in %q:\n\n%q\n\nTo approve it once, reply with `/manus approve %s`. A different instruction skips the action. [Review in Manus](%s)", dir, command, w.ID, s.Link())
-			if err := s.Notify(ctx, acp.UpdateAgentMessageText(text)); err != nil {
+			if err := s.Notify(ctx, content.AgentText(text)); err != nil {
 				return err
 			}
 			s.ApprovalID = w.ID
@@ -194,5 +191,5 @@ func (r *Runner) waiting(ctx context.Context, s *session.Session, w manus.Waitin
 		}
 	}
 	text := fmt.Sprintf("%s\n\n[Review in Manus](%s), then send `/manus sync` to fetch progress. A new instruction skips the pending action.", cmp.Or(w.Description, "Manus needs confirmation."), s.Link())
-	return s.Notify(ctx, acp.UpdateAgentMessageText(text))
+	return s.Notify(ctx, content.AgentText(text))
 }

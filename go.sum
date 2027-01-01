@@ -1,7 +1,7 @@
-github.com/caelis-labs/acp-go-sdk v1.10.0 h1:5eKxJRKWXpB/yj0VhEOIdo85ONeVG7gu0ToGbJ2iR8o=
-github.com/caelis-labs/acp-go-sdk v1.10.0/go.mod h1:e7QRdJfJFrPtixgiJBRwqQMLCrwV7X6e2X2ZDF06ohg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
+github.com/eino-contrib/acp v0.0.4 h1:cH+R3wptEiLoVLq4sT7CuBD1Xyn47EHhJiHBSdyyS9E=
+github.com/eino-contrib/acp v0.0.4/go.mod h1:tXIZVWtmxOg28DmazjYxXT3DdtnBVQvUzqMBXppHoyo=
 github.com/gofrs/flock v0.12.1 h1:MTLVXXHf8ekldpJk3AKicLij9MdwOWkZ+a/jHHZby9E=
 github.com/gofrs/flock v0.12.1/go.mod h1:9zxTsyu5xtJ9DK+1tFZyibEV7y3uwDxPPfbxeeHCoD0=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=

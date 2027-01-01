@@ -62,10 +62,14 @@ func (c *Client) Send(ctx context.Context, id, profile string, msg Message, sche
 	if err := c.post(ctx, "task.sendMessage", payload, &resp); err != nil {
 		return err
 	}
-	if resp.Status == "pending_owner_review" {
+	switch resp.Status {
+	case "delivered":
+		return nil
+	case "pending_owner_review":
 		return errors.New("message is pending review by the Manus task owner, do not resend it")
+	default:
+		return errors.New("unknown delivery status in Manus task.sendMessage response, check /manus sync before resending")
 	}
-	return nil
 }
 
 func (c *Client) Stop(ctx context.Context, id string) error {
@@ -91,11 +95,11 @@ func (c *Client) Confirm(ctx context.Context, id, event string, input map[string
 }
 
 type Task struct {
-	CreditUsage    *int64 `json:"credit_usage,omitempty"`
-	Status         string `json:"status"`
-	Background     bool   `json:"has_running_background_jobs"`
-	UpdatedAt      int64  `json:"updated_at"` // Unix seconds
-	LastActivityAt int64  `json:"last_activity_at"`
+	CreditUsage    *int64    `json:"credit_usage,omitempty"`
+	Status         string    `json:"status"`
+	Background     bool      `json:"has_running_background_jobs"`
+	UpdatedAt      timestamp `json:"updated_at"` // Unix seconds
+	LastActivityAt timestamp `json:"last_activity_at"`
 }
 
 func (c *Client) Detail(ctx context.Context, id string) (Task, error) {

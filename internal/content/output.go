@@ -7,18 +7,26 @@ import (
 	"regexp"
 	"strings"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 )
 
 var markdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\((<[^>\n]+>|[^)\n]+)\)`)
 
+func textBlock(text string) acp.ContentBlock {
+	return acp.NewContentBlockText(acp.TextContent{Text: text})
+}
+
+func AgentText(text string) acp.SessionUpdate {
+	return acp.NewSessionUpdateAgentMessageChunk(acp.ContentChunk{Content: textBlock(text)})
+}
+
 // A sandbox path has no meaning on the client. Send each downloadable
 // attachment once as a standard content block, including on session/load.
-func messageUpdates(msg manus.EventMessage, user bool) []acp.SessionUpdate {
+func messageUpdates(msg manus.EventMessage, user bool, options []string) []acp.SessionUpdate {
 	text := msg.Content
-	if len(msg.Question.Options) > 0 {
-		text += "\n\n- " + strings.Join(msg.Question.Options, "\n- ")
+	if len(options) > 0 {
+		text += "\n\n- " + strings.Join(options, "\n- ")
 	}
 	var links []acp.ContentBlock
 	seen := make(map[string]bool)
@@ -48,25 +56,23 @@ func messageUpdates(msg manus.EventMessage, user bool) []acp.SessionUpdate {
 			continue
 		}
 		seen[file.URL] = true
-		block := acp.ResourceLinkBlock(name, u.String())
-		if file.ContentType != "" {
-			block.ResourceLink.MimeType = &file.ContentType
-		}
-		links = append(links, block)
+		links = append(links, acp.NewContentBlockResourceLink(acp.ResourceLink{
+			Name: name, URI: u.String(), MimeType: file.ContentType,
+		}))
 	}
 	updates := make([]acp.SessionUpdate, 0, len(links)+1)
-	emit := acp.UpdateAgentMessage
+	emit := acp.NewSessionUpdateAgentMessageChunk
 	if user {
-		emit = acp.UpdateUserMessage
+		emit = acp.NewSessionUpdateUserMessageChunk
 	}
 	if text = strings.Trim(text, "\n"); text != "" {
 		if !user {
 			text += "\n\n"
 		}
-		updates = append(updates, emit(acp.TextBlock(text)))
+		updates = append(updates, emit(acp.ContentChunk{Content: textBlock(text)}))
 	}
 	for _, block := range links {
-		updates = append(updates, emit(block))
+		updates = append(updates, emit(acp.ContentChunk{Content: block}))
 	}
 	return updates
 }
@@ -79,9 +85,9 @@ func Updates(e manus.Event, replay bool) []acp.SessionUpdate {
 		if !replay {
 			return nil
 		}
-		return messageUpdates(e.User, true)
+		return messageUpdates(e.User, true, nil)
 	case "assistant_message":
-		return messageUpdates(e.Assistant, false)
+		return messageUpdates(e.Assistant.EventMessage, false, e.Assistant.Question.Options)
 	case "tool_used":
 		t := e.Tool
 		// Manus can append follow-up suggestions after "stopped", even
@@ -100,11 +106,15 @@ func Updates(e manus.Event, replay bool) []acp.SessionUpdate {
 			status = acp.ToolCallStatusPending
 		}
 		title := cmp.Or(t.Brief, t.Description, t.Message.Action, t.Tool, "Manus")
-		opts := []acp.ToolCallStartOpt{acp.WithStartStatus(status), acp.WithStartName(cmp.Or(t.Tool, "manus"))}
-		if t.Description != "" && t.Description != title {
-			opts = append(opts, acp.WithStartContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock(t.Description))}))
+		call := acp.ToolCall{
+			ToolCallID: acp.ToolCallID(cmp.Or(t.ActionID, e.ID)),
+			Title:      title, Status: &status,
+			Meta: map[string]any{"io.github.fanlv.manus-acp/toolName": cmp.Or(t.Tool, "manus")},
 		}
-		update = acp.StartToolCall(acp.ToolCallId(cmp.Or(t.ActionID, e.ID)), title, opts...)
+		if t.Description != "" && t.Description != title {
+			call.Content = []acp.ToolCallContent{acp.NewToolCallContentContent(acp.Content{Content: textBlock(t.Description)})}
+		}
+		update = acp.NewSessionUpdateToolCall(call)
 	case "plan_update":
 		entries := make([]acp.PlanEntry, 0, len(e.Plan.Steps))
 		for _, step := range e.Plan.Steps {
@@ -119,12 +129,12 @@ func Updates(e manus.Event, replay bool) []acp.SessionUpdate {
 			}
 			entries = append(entries, entry)
 		}
-		update = acp.UpdatePlan(entries...)
+		update = acp.NewSessionUpdatePlan(acp.Plan{Entries: entries})
 	case "error_message":
 		if !replay {
 			return nil
 		}
-		update = acp.UpdateAgentMessageText(cmp.Or(e.Error.Content, e.Error.Type, "Manus task failed") + "\n\n")
+		update = AgentText(cmp.Or(e.Error.Content, e.Error.Type, "Manus task failed") + "\n\n")
 	default:
 		return nil
 	}

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
 	"github.com/fanlv/manus-acp/internal/manus"
 	"github.com/fanlv/manus-acp/internal/session"
 )
@@ -88,35 +88,32 @@ func (a *Agent) sessionOptions(ctx context.Context, s *session.Session) []acp.Se
 	choices, _ := a.deviceChoices(ctx)
 	current := s.Device()
 	found := false
-	var items acp.SessionConfigSelectOptionsUngrouped
+	var items []acp.SessionConfigSelectOption
 	for _, choice := range choices {
 		if choice.env == current {
 			found = true
 		}
 		items = append(items, acp.SessionConfigSelectOption{
-			Value: acp.SessionConfigValueId(deviceValue(choice.env)), Name: choice.name,
+			Value: acp.SessionConfigValueID(deviceValue(choice.env)), Name: choice.name,
 		})
 	}
 	if !found {
-		items = append(items, acp.SessionConfigSelectOption{Value: acp.SessionConfigValueId(deviceValue(current)), Name: "Manus · " + current.DeviceID + " (unavailable)"})
+		items = append(items, acp.SessionConfigSelectOption{Value: acp.SessionConfigValueID(deviceValue(current)), Name: "Manus · " + current.DeviceID + " (unavailable)"})
 	}
-	sel := acp.NewSessionConfigOptionSelect(acp.SessionConfigValueId(deviceValue(current)), acp.SessionConfigSelectOptions{Ungrouped: &items})
-	sel.Select.Id = "execution_device"
-	sel.Select.Name = "Execution device"
-	sel.Select.Category = acp.Ptr(acp.SessionConfigOptionCategoryMode)
-	sel.Select.Description = acp.Ptr("Select before the first prompt. Start a new session to change devices.")
+	sel := selectOption("execution_device", "Execution device", acp.SessionConfigOptionCategoryMode, deviceValue(current), items)
+	sel.Select.Description = "Select before the first prompt. Start a new session to change devices."
 	return append(opts, sel)
 }
 
 func (a *Agent) selectDevice(ctx context.Context, s *session.Session, value string) error {
 	if !a.discoverDevices || s.Target.Device.DeviceID != "" || !a.api.Authenticated() {
-		return acp.NewInvalidParams("device selection is disabled or pinned by --device-id")
+		return acp.ErrInvalidParams("device selection is disabled or pinned by --device-id")
 	}
 	if deviceValue(s.Device()) == value {
 		return nil
 	}
 	if s.TaskID != "" {
-		return acp.NewInvalidParams("the Manus task is bound to its execution device, start a new session to change devices")
+		return acp.ErrInvalidParams("the Manus task is bound to its execution device, start a new session to change devices")
 	}
 	if value == "sandbox" {
 		s.Selection = manus.Environment{}
@@ -132,5 +129,5 @@ func (a *Agent) selectDevice(ctx context.Context, s *session.Session, value stri
 			return nil
 		}
 	}
-	return acp.NewInvalidParams("unknown or offline Manus execution device or folder")
+	return acp.ErrInvalidParams("unknown or offline Manus execution device or folder")
 }

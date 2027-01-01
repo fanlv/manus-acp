@@ -34,6 +34,8 @@ Invoke-WebRequest -UseBasicParsing https://github.com/fanlv/manus-acp/releases/l
 
 适配器通过 stdio 收发以换行分隔的 ACP JSON。发送第一条消息时创建 Manus 任务，可能消耗积分。后续消息继续同一个任务。适配器轮询 Manus 事件，通过 `session/update` 发送回复、计划、工具调用和产物链接。[Manus 任务生命周期](https://open.manus.ai/docs/v2/task-lifecycle)
 
+`tool_call` 更新中的 `title` 用于显示，Manus 工具名保存在 `_meta["io.github.fanlv.manus-acp/toolName"]`。
+
 ## 选择执行位置
 
 适配器由 ACP 客户端启动。Manus 默认在云端沙箱运行任务，也可以使用云电脑或 Desktop。向云端沙箱传文件请使用附件。
@@ -119,16 +121,24 @@ ACP 客户端可调用 `_manus/projects` 获取项目列表，返回格式为 `{
 | [internal/session](internal/session) | 会话状态、文件锁和原子保存 |
 | [internal/content](internal/content) | ACP 与 Manus 消息转换、附件处理 |
 | [internal/manus](internal/manus) | Manus API v2 HTTP 客户端和响应类型 |
-| [integration](integration) | 通过本地模拟 Manus 服务测试 ACP 对话 |
+| [integration](integration) | ACP 对话、可执行文件端到端测试和可选的真实接口测试 |
 | [scripts](scripts) | 安装脚本、发布构建和离线安装测试 |
 
 ## 配置与开发
 
-命令行参数优先于对应环境变量。使用 `"$HOME/.local/bin/manus-acp" --help` 查看参数。使用 Go 1.25 或更高版本时，在仓库根目录执行 `go build -trimpath -o bin/manus-acp ./cmd/manus-acp` 即可从源码构建。完整配置、Go 嵌入示例和发布流程见 [英文说明](README.md#configuration)。
+命令行参数优先于对应环境变量。使用 `"$HOME/.local/bin/manus-acp" --help` 查看参数。使用 Go 1.25 或更高版本时，在仓库根目录执行 `go build -trimpath -o bin/manus-acp ./cmd/manus-acp` 即可从源码构建。
+
+Go 接入使用 [eino-contrib/acp](https://github.com/eino-contrib/acp)。每条连接创建一个 Agent，在启动前调用 `SetClientConnection` 绑定消息推送和交互确认。参见 [Go 嵌入示例](README.md#use-from-go)、[完整配置](README.md#configuration)和[发布流程](README.md#build-and-release)。
 
 ```sh
 go test -race ./...
 go vet ./...
 ```
 
-测试使用本地模拟 Manus 服务和实际 ACP 协议，不需要密钥，也不会消耗积分。
+默认使用本地模拟服务，无需密钥。联系真实接口前可先单独运行 `go test -count=1 -run '^TestBinaryE2E$' ./integration`。它会编译并启动适配器，在两轮对话之间重启进程。
+
+要验证真实接口，先在环境中设置 `MANUS_API_KEY`，再运行下面的命令。**每次执行会在 Manus 新建一个 Lite 云端沙箱任务，可能消耗积分。** 测试使用官方 API，忽略已配置的项目和设备，依次检查合成文件上传、结构化结果、跨进程续聊、产物链接和同步去重。完整范围见[接口与字段核对表](docs/api-check.md)。
+
+```sh
+MANUS_ACP_LIVE_TEST=1 go test -count=1 -run '^TestLiveManusE2E$' ./integration
+```

@@ -12,13 +12,15 @@ import (
 	"regexp"
 	"sync"
 
-	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/eino-contrib/acp"
+	"github.com/eino-contrib/acp/conn"
 	"github.com/gofrs/flock"
 )
 
 // Store belongs to one ACP connection. Only sessions created or restored
 // on this connection can be used for prompts and configuration changes.
 type Store struct {
+	Client  *conn.AgentConnection
 	dir     string
 	target  Target
 	profile string
@@ -50,20 +52,22 @@ func NewStore(dir string, target Target, profile string) (*Store, error) {
 
 type Session struct {
 	State
-	ID   acp.SessionId
-	path string
-	lock *flock.Flock
+	ID     acp.SessionID
+	client *conn.AgentConnection
+	path   string
+	lock   *flock.Flock
 }
 
 var sessionID = regexp.MustCompile("^[A-Z2-7]{26,64}$")
 
 func (store *Store) Create(cwd string) (*Session, error) {
 	if !filepath.IsAbs(cwd) {
-		return nil, acp.NewInvalidParams("cwd must be absolute")
+		return nil, acp.ErrInvalidParams("cwd must be absolute")
 	}
 	s := &Session{
-		ID:    acp.SessionId(rand.Text()),
-		State: State{Cwd: cwd, Target: store.target, Profile: store.profile},
+		ID:     acp.SessionID(rand.Text()),
+		client: store.Client,
+		State:  State{Cwd: cwd, Target: store.target, Profile: store.profile},
 	}
 	s.path = filepath.Join(store.dir, string(s.ID)+".json")
 	if err := s.Save(); err != nil {
@@ -74,14 +78,14 @@ func (store *Store) Create(cwd string) (*Session, error) {
 }
 
 // Restore checks the workspace and finishes any replay before allowing prompts.
-func (store *Store) Restore(id acp.SessionId, cwd string, replay func(*Session) error) (*Session, error) {
+func (store *Store) Restore(id acp.SessionID, cwd string, replay func(*Session) error) (*Session, error) {
 	s, err := store.lock(id)
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
 	if s.Cwd != cwd {
-		return nil, acp.NewInvalidParams("session belongs to a different working directory")
+		return nil, acp.ErrInvalidParams("session belongs to a different working directory")
 	}
 	if replay != nil && s.TaskID != "" {
 		if err := replay(s); err != nil {
@@ -93,18 +97,18 @@ func (store *Store) Restore(id acp.SessionId, cwd string, replay func(*Session) 
 }
 
 // Open holds an exclusive lock until the caller invokes Close.
-func (store *Store) Open(id acp.SessionId) (*Session, error) {
+func (store *Store) Open(id acp.SessionID) (*Session, error) {
 	if _, ok := store.loaded.Load(id); !ok {
-		return nil, acp.NewInvalidParams("resume or load this session first")
+		return nil, acp.ErrInvalidParams("resume or load this session first")
 	}
 	return store.lock(id)
 }
 
 // The lock is independent of the atomically replaced state file. This also
 // serializes a reconnect from another ACP process with a still-active turn.
-func (store *Store) lock(id acp.SessionId) (*Session, error) {
+func (store *Store) lock(id acp.SessionID) (*Session, error) {
 	if !sessionID.MatchString(string(id)) {
-		return nil, acp.NewInvalidParams("invalid sessionId")
+		return nil, acp.ErrInvalidParams("invalid sessionId")
 	}
 	path := filepath.Join(store.dir, string(id)+".json")
 	lock := flock.New(path+".lock", flock.SetPermissions(0600))
@@ -115,7 +119,7 @@ func (store *Store) lock(id acp.SessionId) (*Session, error) {
 	if !ok {
 		return nil, errors.New("session already in use")
 	}
-	s := &Session{ID: id, path: path, lock: lock}
+	s := &Session{ID: id, path: path, lock: lock, client: store.Client}
 	data, err := os.ReadFile(path)
 	if err == nil {
 		err = json.Unmarshal(data, &s.State)
@@ -165,9 +169,15 @@ func (s *Session) Save() error {
 }
 
 func (s *Session) Notify(ctx context.Context, update acp.SessionUpdate) error {
-	peer, ok := acp.AgentSideConnectionFromContext(ctx)
-	if !ok {
+	if s.client == nil {
 		return errors.New("missing ACP connection")
 	}
-	return peer.SessionUpdate(ctx, acp.SessionNotification{SessionId: s.ID, Update: update})
+	return s.client.SessionUpdate(ctx, acp.SessionNotification{SessionID: s.ID, Update: update})
+}
+
+func (s *Session) Confirm(ctx context.Context, card any) (json.RawMessage, error) {
+	if s.client == nil {
+		return nil, errors.New("missing ACP connection")
+	}
+	return s.client.CallExtRequest(ctx, "_manus/confirm", card)
 }

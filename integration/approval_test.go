@@ -129,6 +129,22 @@ func TestUnknownActionAndTaskError(t *testing.T) {
 }
 
 func TestInteractiveApproval(t *testing.T) {
+	for _, tc := range []struct {
+		kind, action string
+		input        object
+	}{
+		{"terminalExecute", "accept", object{"accept": true}},
+		{"apiHighCreditNotice", "accept", object{"action": "accept"}},
+		{"apiHighCreditNotice", "reject", object{"action": "reject"}},
+	} {
+		t.Run(tc.kind+"/"+tc.action, func(t *testing.T) {
+			testConfirmation(t, tc.kind, tc.action, tc.input)
+		})
+	}
+}
+
+func testConfirmation(t *testing.T, kind, action string, input object) {
+	t.Helper()
 	var approved atomic.Bool
 	cfg := mock(t, func(r *http.Request) string {
 		switch r.URL.Path {
@@ -138,7 +154,7 @@ func TestInteractiveApproval(t *testing.T) {
 			const command = `{"id":"cmd","type":"tool_used","tool_used":{"tool":"terminal","status":"pending_confirmation","params":{"command":"pwd","cwd":"/work"}}}`
 			switch r.URL.Query().Get("start_event_id") {
 			case "":
-				return `{"ok":true,"messages":[` + command + `,{"id":"hold","type":"status_update","status_update":{"agent_status":"waiting","status_detail":{"waiting_for_event_type":"terminalExecute","waiting_for_event_id":"cmd"}}}]}`
+				return `{"ok":true,"messages":[` + command + `,{"id":"hold","type":"status_update","status_update":{"agent_status":"waiting","status_detail":{"waiting_for_event_type":"` + kind + `","waiting_for_event_id":"cmd","waiting_description":"Review this command"}}}]}`
 			case "cmd":
 				return `{"ok":true,"messages":[` + command + `]}`
 			case "hold":
@@ -148,9 +164,9 @@ func TestInteractiveApproval(t *testing.T) {
 				return `{"ok":true,"messages":[{"id":"done","type":"tool_used","tool_used":{"tool":"terminal","status":"success"}},{"id":"end","type":"status_update","status_update":{"agent_status":"stopped"}}]}`
 			}
 		case "/v2/task.confirmAction":
-			data, _ := io.ReadAll(r.Body)
-			if approved.Swap(true) || !strings.Contains(string(data), `"event_id":"cmd"`) || !strings.Contains(string(data), `"accept":true`) {
-				t.Errorf("unexpected approval: %s", data)
+			checkBody(t, r, object{"task_id": "interactive", "event_id": "cmd", "input": input})
+			if r.Method != "POST" || approved.Swap(true) {
+				t.Error("unexpected approval")
 			}
 			return `{"ok":true,"confirmed":true}`
 		case "/v2/task.detail":
@@ -163,15 +179,60 @@ func TestInteractiveApproval(t *testing.T) {
 	var cards int
 	p.confirm = func(card object) object {
 		cards++
-		if card["kind"] != "terminalExecute" || card["command"] != "pwd" || card["directory"] != "/work" {
+		if card["kind"] != kind || card["command"] != "pwd" || card["directory"] != "/work" || card["description"] != "Review this command" {
 			t.Fatalf("invalid review: %v", card)
 		}
-		return object{"action": "accept"}
+		return object{"action": action}
 	}
 	req := p.prompt("check")
 	req["_meta"] = object{taskMeta: object{"interactive": true}}
 	res, out := p.call("session/prompt", req)
 	if cards != 1 || !approved.Load() || res["stopReason"] != "end_turn" || strings.Count(out, `"sessionUpdate":"tool_call"`) != 1 {
 		t.Fatalf("approval: cards=%d, result=%v, updates=%s", cards, res, out)
+	}
+}
+
+func TestInteractiveQuestion(t *testing.T) {
+	var answered atomic.Bool
+	cfg := mock(t, func(r *http.Request) string {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v2/task.create":
+			return `{"ok":true,"task_id":"ask"}`
+		case "GET /v2/task.listMessages":
+			switch r.URL.Query().Get("start_event_id") {
+			case "":
+				return `{"ok":true,"messages":[
+					{"id":"q","type":"assistant_message","assistant_message":{"content":"Formats?","question_expectation":{"options":["PDF","CSV"],"selection_mode":"multiple","response_method":"send_message"}}},
+					{"id":"hold","type":"status_update","status_update":{"agent_status":"waiting","status_detail":{"waiting_for_event_type":"messageAskUser","waiting_for_event_id":"q"}}}]}`
+			case "hold":
+				if !answered.Load() {
+					return `{"ok":true,"messages":[]}`
+				}
+				return `{"ok":true,"messages":[{"id":"answer","type":"user_message","user_message":{"content":"PDF, CSV"}},{"id":"end","type":"status_update","status_update":{"agent_status":"stopped"}}]}`
+			}
+		case "POST /v2/task.sendMessage":
+			checkBody(t, r, object{"task_id": "ask", "agent_profile": "standard", "message": object{"content": []object{{"type": "text", "text": "PDF, CSV"}}}})
+			if answered.Swap(true) {
+				t.Error("sent the same answer twice")
+			}
+			return `{"ok":true,"status":"delivered"}`
+		case "GET /v2/task.detail":
+			return `{"ok":true,"task":{"status":"stopped"}}`
+		}
+		return unexpected(t, r)
+	})
+	p := connect(t, cfg)
+	p.start()
+	p.confirm = func(card object) object {
+		if card["kind"] != "question" || card["description"] != "Formats?" || card["multiple"] != true || asJSON(card["options"]) != `["PDF","CSV"]` {
+			t.Fatalf("unexpected choices: %v", card)
+		}
+		return object{"action": "answer", "text": "PDF, CSV"}
+	}
+	req := p.prompt("export")
+	req["_meta"] = object{taskMeta: object{"interactive": true}}
+	p.call("session/prompt", req)
+	if !answered.Load() {
+		t.Fatal("missing answer")
 	}
 }

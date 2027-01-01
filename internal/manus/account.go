@@ -2,7 +2,6 @@ package manus
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"strconv"
@@ -50,11 +49,11 @@ func (c *Client) AvailableCredits(ctx context.Context) (Credits, error) {
 }
 
 type UsageRecord struct {
-	TaskID        string      `json:"task_id,omitempty"`
-	Title         string      `json:"title,omitempty"`
-	Credits       int64       `json:"credits"`
-	CreatedAt     json.Number `json:"created_at"`
-	Type          string      `json:"type"`
+	TaskID        string    `json:"task_id,omitempty"`
+	Title         string    `json:"title,omitempty"`
+	Credits       int64     `json:"credits"`
+	CreatedAt     timestamp `json:"created_at"`
+	Type          string    `json:"type"`
 	Collaborators []struct {
 		UserID   string `json:"user_id"`
 		UserName string `json:"user_name"`

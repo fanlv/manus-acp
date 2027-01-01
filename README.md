@@ -148,6 +148,9 @@ use the original API units without conversion to money.
 
 ## Projects and ACP extensions
 
+On each `tool_call` update, `title` holds the display text. The Manus tool
+name is available in `_meta["io.github.fanlv.manus-acp/toolName"]`.
+
 Set `--project-id` or `MANUS_PROJECT_ID` to use a Manus project's instructions
 and files. The task keeps its project across follow-up prompts.
 
@@ -223,7 +226,10 @@ blocks. Manus download URLs can expire.
 
 ## Use from Go
 
-Create one agent per ACP connection. The CLI uses the same exported API.
+`*manusacp.Agent` implements `acp.Agent` and `acp.ExtMethodHandler` from
+[github.com/eino-contrib/acp](https://github.com/eino-contrib/acp).
+Create one agent per connection. Call `SetClientConnection` before `Start` so
+the agent can stream updates and request confirmations from the client.
 
 ```go
 package main
@@ -231,21 +237,32 @@ package main
 import (
     "context"
     "errors"
+    "io"
     "log"
     "os"
 
-    acp "github.com/caelis-labs/acp-go-sdk"
-    "github.com/caelis-labs/acp-go-sdk/transport/stdio"
+    "github.com/eino-contrib/acp"
+    "github.com/eino-contrib/acp/conn"
+    "github.com/eino-contrib/acp/transport/stdio"
     manusacp "github.com/fanlv/manus-acp"
 )
 
 func main() {
+    // Disable wire traces before reading prompts or attachments.
+    acp.SetLogger(nil, acp.LevelWarn)
     agent, err := manusacp.New(manusacp.Config{APIKey: os.Getenv("MANUS_API_KEY")})
     if err != nil {
         log.Fatal(err)
     }
-    err = stdio.ServeAgent(context.Background(), agent, acp.ConnectionOptions{})
-    if err != nil && !errors.Is(err, acp.ErrPeerClosed) {
+    transport := stdio.NewTransport(os.Stdin, os.Stdout, stdio.WithMaxMessageSize(64<<20))
+    client := conn.NewAgentConnectionFromTransport(agent, transport)
+    agent.SetClientConnection(client)
+    defer client.Close()
+    if err := client.Start(context.Background()); err != nil {
+        log.Fatal(err)
+    }
+    <-client.Done()
+    if err := client.Err(); err != nil && !errors.Is(err, io.EOF) {
         log.Fatal(err)
     }
 }
@@ -261,14 +278,25 @@ func main() {
 | [internal/session](internal/session) | Session state, file locks and atomic saves |
 | [internal/content](internal/content) | ACP and Manus message conversion, attachment handling |
 | [internal/manus](internal/manus) | Manus API v2 HTTP client and response types |
-| [integration](integration) | ACP conversations against a local mock Manus server |
+| [integration](integration) | ACP conversations, binary round trips and an opt-in live test |
 | [scripts](scripts) | Installers, release builds and offline installation tests |
 
 ## Build and release
 
 With Go 1.25 or later, run `go build -trimpath -o bin/manus-acp ./cmd/manus-acp`.
-Run `go test -race ./...` and `go vet ./...`. The tests use local HTTP servers
-and the Go ACP SDK. They require no Manus account and create no billable tasks.
+Run `go test -race ./...` and `go vet ./...`. By default tests use local HTTP
+servers. `TestBinaryE2E` builds the CLI and restarts it between turns.
+
+To run the same conversation against Manus, set `MANUS_API_KEY` in your
+environment and run the following command. **Each run creates a Lite sandbox
+task and may consume credits.** It uploads a synthetic text file, checks the
+structured reply, resumes the session, asks for a file and checks sync for
+duplicates. It uses the official API and ignores configured projects and devices.
+
+```sh
+MANUS_ACP_LIVE_TEST=1 go test -count=1 -run '^TestLiveManusE2E$' ./integration
+```
+
 To check a release locally, run `sh scripts/build-release.sh v0.2.0` followed by
 `sh scripts/check-install.sh`. Pushing a stable `vX.Y.Z` tag triggers the release
 workflow for macOS, Linux and Windows on ARM64 and x86-64.

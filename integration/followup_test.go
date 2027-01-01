@@ -200,7 +200,7 @@ func TestFollowupStaleDetailCanSync(t *testing.T) {
 			case "s1":
 				return `{"ok":true,"messages":[
 					{"id":"u2","type":"user_message","user_message":{"content":"follow-up"}},
-					{"id":"a2","type":"assistant_message","timestamp":300123,"assistant_message":{"content":"second answer","delivery_kind":"result"}}]}`
+					{"id":"a2","type":"assistant_message","timestamp":"1767225600123","assistant_message":{"content":"second answer","delivery_kind":"result"}}]}`
 			case "a2":
 				if polls.Add(1) > 30 {
 					return `{"ok":false,"error":{"message":"too many polls"}}`
@@ -210,9 +210,9 @@ func TestFollowupStaleDetailCanSync(t *testing.T) {
 		case "/v2/task.detail":
 			if caughtUp.Load() {
 				details.Add(1)
-				return `{"ok":true,"task":{"status":"stopped","updated_at":299,"last_activity_at":300,"credit_usage":5}}`
+				return `{"ok":true,"task":{"status":"stopped","updated_at":"1767225599","last_activity_at":"1767225600","credit_usage":5}}`
 			}
-			return `{"ok":true,"task":{"status":"stopped","updated_at":299,"credit_usage":2}}`
+			return `{"ok":true,"task":{"status":"stopped","updated_at":"1767225599","credit_usage":2}}`
 		}
 		return unexpected(t, r)
 	})
