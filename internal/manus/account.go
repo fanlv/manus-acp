@@ -19,7 +19,7 @@ func (c *Client) Account(ctx context.Context) (Account, error) {
 	var user Account
 	err := c.get(ctx, "user.me", nil, &user)
 	if err == nil && user.UserID == "" {
-		err = errors.New("Manus user.me returned no user_id")
+		err = errors.New("missing user_id in Manus user.me response")
 	}
 	return user, err
 }
@@ -44,7 +44,7 @@ func (c *Client) AvailableCredits(ctx context.Context) (Credits, error) {
 	var credits Credits
 	err := c.get(ctx, "usage.availableCredits", nil, &credits)
 	if err == nil && credits.Total == nil {
-		err = errors.New("Manus usage.availableCredits returned no total_credits")
+		err = errors.New("missing total_credits in Manus usage.availableCredits response")
 	}
 	return credits, err
 }
@@ -79,7 +79,7 @@ func (c *Client) UsageHistory(ctx context.Context, limit int, cursor string) (Us
 	}
 	err := c.get(ctx, "usage.list", query, &page)
 	if err == nil && page.HasMore && (page.NextCursor == "" || page.NextCursor == cursor) {
-		err = errors.New("Manus usage.list returned an invalid pagination cursor")
+		err = errors.New("invalid pagination cursor in Manus usage.list response")
 	}
 	return page, err
 }

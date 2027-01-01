@@ -2,53 +2,43 @@
 
 [English](README.md)
 
-用 Sophia 或其他支持 [ACP](https://agentclientprotocol.com/) 的客户端操作 [Manus API v2](https://open.manus.im/docs/v2/introduction)。这个非官方适配器用 Go 编写，通过标准输入输出与客户端通信。每个 ACP 会话对应一个 Manus 任务。
+`manus-acp` 是用 Go 编写的独立 Manus API v2 非官方适配器。它作为 ACP Agent，通过标准输入输出与客户端通信。每个 ACP 会话对应一个 Manus 任务。[Manus API v2](https://open.manus.ai/docs/v2/introduction) · [ACP 协议](https://agentclientprotocol.com/)
 
-## 在 Sophia 中使用
+## 安装
 
-1. 打开 [Sophia](https://github.com/fanlv/sophia) 的「设置 → AI 提供商 → AI 提供商账户」，选择执行环境，找到 **Manus** 并点击「安装」。如果已通过终端安装，可以直接展开 Manus。
-2. 在「账号信息」中输入 [Manus API Key](https://open.manus.ai/docs/v2/authentication)，点击「保存」。通过「⋯ → 检查可用性」可以验证 ACP 连接。这个检查不会创建 Manus 任务，也不会验证密钥余额。
-3. 新建对话，选择 Manus。默认在云端沙箱执行。发送首条消息时会创建任务，可能消耗积分。
+在启动适配器的机器上安装。脚本支持 macOS、Linux 和 Windows 的 ARM64 与 x86-64 架构，校验 SHA-256 和版本后，将可执行文件安装到当前用户的主目录下。
 
-有新版本时点击「升级」。卸载时在同一执行环境点「Manus → ⋯ → 卸载」，核对路径后确认。程序卸载后仍可在「账号信息」里单独删除密钥。
-
-内置 Manus 需要包含 [Manus 接入改动](https://github.com/fanlv/sophia/commit/588a4511ec49b2efafe4410f62c3009b1a74c73e) 的 Sophia 后端。远端执行环境还需要 `sophia-daemon-v0.2.2` 或更高版本。如果 GitHub 下载超时，可以先在配置好代理的终端安装，再到「设置 → AI 提供商 → 环境变量」为 Manus 启用 `https_proxy`，供后续检查版本和升级使用。
-
-## 在终端安装或升级
-
-在启动适配器的机器上运行。支持 Apple Silicon 和 Intel Mac，以及 ARM64 和 x86-64 Linux。安装脚本会校验 SHA-256 和版本，再替换当前用户的可执行文件。无需 sudo，也不会修改 shell 配置。
+macOS 或 Linux 上运行以下命令。
 
 ```sh
-curl -fsSL https://github.com/fanlv/manus-acp/releases/latest/download/install.sh | sh
+curl -fsSLO https://github.com/fanlv/manus-acp/releases/latest/download/install.sh
+sh install.sh
 "$HOME/.local/bin/manus-acp" --version
 ```
 
-指定版本时，下载 [install.sh](https://github.com/fanlv/manus-acp/releases/latest/download/install.sh) 后运行 `sh install.sh --version 0.1.0`。卸载可运行 `sh install.sh --uninstall`，或直接执行下面的离线命令。两种方式都会保留 `~/.manus-acp/sessions` 和凭据。
+Windows 上使用 PowerShell。
 
-```sh
-rm -f "$HOME/.local/bin/manus-acp"
+```powershell
+Invoke-WebRequest -UseBasicParsing https://github.com/fanlv/manus-acp/releases/latest/download/install.ps1 -OutFile install.ps1
+.\install.ps1
+& (Join-Path $HOME '.local\bin\manus-acp.exe') --version
 ```
 
-### 旧版 Sophia 手动接入
+重新运行安装脚本即可升级。指定版本可用 `sh install.sh --version 0.2.0` 或 `.\install.ps1 -Version 0.2.0`。卸载可用 `sh install.sh --uninstall` 或 `.\install.ps1 -Uninstall`。
 
-进入「设置 → AI 提供商」，添加自定义 ACP 提供商。
+## 接入 ACP 客户端
 
-| 设置 | 建议填写 |
-| --- | --- |
-| 名称 | `Manus` |
-| 启动程序 | `echo "$HOME/.local/bin/manus-acp"` 输出的绝对路径 |
-| 参数 | 使用默认云端沙箱时留空 |
-| 环境变量 | 设置 `MANUS_API_KEY_FILE`，值为存放 [Manus API Key](https://open.manus.ai/docs/v2/authentication) 的文件绝对路径。也可以直接设置 `MANUS_API_KEY` |
+在客户端添加使用 stdio 的 ACP Agent。启动程序填写可执行文件的绝对路径。参数留空时使用 Manus 云端沙箱。任务使用 Manus 端的工具，`mcpServers` 请传空列表。传入非空列表会收到 ACP 参数错误。
 
-密钥文件只放一行密钥，保存在工作区外，仅允许本人读写。优先级从高到低为密钥文件、环境变量中的密钥、Sophia 账号中保存的密钥。远端执行环境需要能找到对应的程序和密钥文件。
+在适配器启动环境中设置 `MANUS_API_KEY`，也可以用 `MANUS_API_KEY_FILE` 指定本机密钥文件的绝对路径，后者优先。密钥文件只放一行密钥，保存在工作区外，仅允许本人读写。可以用同一份凭据在终端运行可执行文件并传入 `--account` 来验证密钥。[Manus API 鉴权说明](https://open.manus.ai/docs/v2/authentication)
 
-模型列表由本机生成。配置密钥后，适配器还会只读查询设备。发送第一条消息时才创建 Manus 任务，可能消耗积分。此后在同一会话中继续发送消息即可续聊。客户端会按事件显示回复、计划、工具调用和产物链接。输出速度取决于 Manus 事件和轮询间隔。
+适配器通过 stdio 收发以换行分隔的 ACP JSON。发送第一条消息时创建 Manus 任务，可能消耗积分。后续消息继续同一个任务。适配器轮询 Manus 事件，通过 `session/update` 发送回复、计划、工具调用和产物链接。[Manus 任务生命周期](https://open.manus.ai/docs/v2/task-lifecycle)
 
 ## 选择执行位置
 
-Sophia 的执行环境决定在哪里启动适配器。Manus 的执行位置决定任务使用哪台机器上的文件和工具。默认使用云端沙箱，本机项目目录不会自动同步到沙箱。
+适配器由 ACP 客户端启动。Manus 默认在云端沙箱运行任务，也可以使用云电脑或 Desktop。向云端沙箱传文件请使用附件。
 
-新建对话时，打开模型配置里的「Manus 执行设备」。可选沙箱、在线云电脑或在线 Desktop 的已授权目录。适配器使用 ACP `configOptions` 的 `execution_device` 选项，类别为 `mode`。任务创建前会再次核验设备与目录。设备离线或目录未授权时提交失败。切换设备需新建会话。
+支持 ACP `configOptions` 的客户端可以显示「执行设备」选项（`execution_device`，类别为 `mode`）。发送首条消息前，可选沙箱、在线云电脑或在线 Desktop 的已授权目录。任务创建前会再次核验设备与目录。
 
 使用 `--device-id` 可以固定目标并隐藏选择器。使用 `--discover-devices=false` 可以关闭设备查询。Go 嵌入方可设置 `Config.DiscoverDevices` 开启此选项。
 
@@ -58,7 +48,7 @@ Sophia 的执行环境决定在哪里启动适配器。Manus 的执行位置决�
 "$HOME/.local/bin/manus-acp" --list-devices
 ```
 
-选择 `state` 为 `online` 的设备，在 Sophia 的启动参数中分别填写选项与值。
+选择 `state` 为 `online` 的设备，在 ACP Agent 的启动参数中分别填写选项与值。
 
 | 目标 | 参数 |
 | --- | --- |
@@ -71,7 +61,7 @@ Desktop 需要在目标电脑上允许这把 API Key，并添加项目目录。�
 
 ## 账号与积分
 
-在 Sophia 中进入「设置 → AI 提供商 → Manus API Key」，点击「刷新用量」，查看当前账号、可用积分和最近十条积分变动。查询使用所选执行环境的凭据。在终端单独运行时，请配置 `MANUS_API_KEY` 或 `--api-key-file`。
+在终端配置 `MANUS_API_KEY` 或 `--api-key-file` 后即可查询账号和积分。以下 `manus-acp` 可用可执行文件的绝对路径替换。
 
 ```sh
 manus-acp --account
@@ -84,33 +74,53 @@ manus-acp --usage-history --limit 20 --cursor '<next_cursor>'
 
 [任务详情](https://open.manus.ai/docs/v2/task.detail) 返回 `credit_usage` 时，适配器通过 ACP `usage_update.cost` 报告累计积分。用量通知和最终响应的 `_meta["io.github.fanlv.manus-acp/usage"]` 包含任务 ID、累计值和可算出的本轮变化。仅同步进度或缺少上轮基线时只显示累计值。接口未提供积分时留空。积分按各接口原值展示，不换算为现金。Manus 未提供 Token 计数，适配器将必填计数设为 0，并标记 `tokensAvailable: false`。
 
-## 在 Sophia 中使用项目和工作流
+## 项目与 ACP 扩展
 
-更新 Sophia 和执行环境中的适配器后，在 Agent 设置中选择「Manus 项目」，即可复用该项目的资料和指令。加载项目列表不会创建任务。修改绑定只影响新建的任务。选择「使用适配器默认设置」时，沿用适配器的 `--project-id` 配置。
+用 `--project-id` 或 `MANUS_PROJECT_ID` 指定 Manus 项目，可以使用该项目的指令和资料。后续消息沿用任务所属的项目。
 
-聊天中展开「执行计划」可以查看当前步骤及已完成事项。提问卡片支持单选、多选和文字补充。终端命令和高积分操作会展示实际命令及可用的工作目录，请核对后决定是否仅允许本次操作。Manus 的高积分提醒没有提供预计积分数。其他操作可在 Manus 中处理，再回到卡片点击刷新。
+ACP 客户端可调用 `_manus/projects` 获取项目列表，返回格式为 `{"projects":[{"id":"…","name":"…"}]}`。适配器在 `initialize` 响应的 `agentCapabilities.promptCapabilities._meta` 中声明任务扩展。要使用该扩展，可在 `session/prompt` 参数中传入以下 `_meta`。
 
-Graph 的 Prompt 节点可直接声明输出变量，例如 `report`。Sophia 会通过 Manus [结构化输出](https://open.manus.ai/docs/v2/structured-output) 为每个变量提取必填字符串。下游节点通过 `{{report}}` 引用。提取失败时节点报错，接口返回的默认值不会传给下游。
+```json
+{
+  "io.github.fanlv.manus-acp/task": {
+    "projectId": "example-project-id",
+    "outputs": ["report"]
+  }
+}
+```
+
+首条消息可用 `projectId` 覆盖默认项目。`outputs` 中的字段名须非空且不重复。响应中同名的 `_meta` 键会返回这些字段，值均为字符串。提取失败或结果字段不符时，本轮请求会报错。轮询中断后，可带上相同的 `outputs` 发送 `/manus sync` 取回结果。[Manus 结构化输出](https://open.manus.ai/docs/v2/structured-output)
+
+实现 `_manus/confirm` 的客户端可在任务扩展中设置 `interactive: true`，接收含 `sessionId`、`url` 和 `kind` 的反向请求。`question` 可带 `description`、`options` 和 `multiple`。`terminalExecute` 和 `apiHighCreditNotice` 带有 `command`，也可能带 `directory`。遇到 `external` 时，使用 `url` 引导用户到 Manus。回答问题时返回 `{"action":"answer","text":"…"}`。核对命令或积分操作后返回 `{"action":"accept"}` 或 `{"action":"reject"}`。在 Manus 处理后可返回 `{"action":"sync"}` 刷新进度。
 
 ## 对话、授权与恢复
 
 - 支持 `standard`、`lite`、`max` 和 `flex`。选择 Max 后可选 `medium`、`high`、`extra`、`ultra` 四档思考等级。Flex 需要在 Manus 中提前配置。
-- 未支持交互卡片的客户端可在 Manus 提问时直接回复。需要执行敏感终端命令时，请核对命令和目录。确认后单独发送 `/manus approve <事件 ID>`，只批准这一次。适配器不会调用 Sophia 的自动授权逻辑。
-- 未支持交互卡片时，其他待确认动作可在回复中的 Manus 链接处理，处理完单独发送 `/manus sync` 取回进度。直接发送普通指令会跳过待确认动作。
+- 在普通对话中，直接回复 Manus 的提问。遇到终端命令时先核对命令和目录，再单独发送 `/manus approve <事件 ID>` 以批准本次操作。其他待确认动作可以打开消息中的 Manus 链接处理，然后单独发送 `/manus sync` 更新进度。直接发送普通指令会跳过待确认动作。
 - 在客户端停止当前轮次会调用 `task.stop`。之后仍可续聊。轮询中断时，发送 `/manus sync` 恢复进度，不会重复提交提示词。如果创建任务超时且未取得任务 ID，请先在 Manus 查看是否已创建。
-- `session/resume` 恢复上下文，`session/load` 还会从 Manus 回放历史。默认在 `~/.manus-acp/sessions` 保存任务和事件 ID、目录、配置、状态及最近一次任务累计积分，不存储密钥或对话正文。不同 Manus 账号请分开设置状态目录。
+- 续聊收到回复却缺少结束事件时，适配器会等待连续 3 次轮询没有新事件，再用 `task.detail` 连续两次确认任务已结束。如果连续 5 次查到的状态都早于本轮回复，适配器会保留进度并提示发送 `/manus sync`。
+- `session/resume` 恢复上下文，`session/load` 还会从 Manus 回放历史。默认在 `~/.manus-acp/sessions` 保存任务和事件 ID、目录、配置、状态、待确认的回复时间及最近一次任务累计积分，不存储密钥或对话正文。不同 Manus 账号请分开设置状态目录。
 
 ## 附件
 
-在支持 [ACP 文件引用](https://agentclientprotocol.com/protocol/v1/content) 的 Sophia 版本中，直接在消息里添加文件或图片即可。Sophia 通过 `resource_link` 传递本轮附件，并把适配器的读取范围限制在上传目录。选择远端执行环境时，支持该功能的 Sophia daemon 会先把文件放到执行机器的附件目录。
+适配器接收内联图片、音频和嵌入式资源，单个附件上限为 20 MiB。客户端也可以用 `resource_link` 发送 HTTPS 链接。CLI 的单条 ACP 消息上限为 64 MiB，包含 base64 编码和 JSON 的开销。[ACP 消息内容](https://agentclientprotocol.com/protocol/v1/content)
 
-适配器通过 [Manus 文件接口](https://open.manus.ai/docs/v2/file.upload) 上传附件，再用文件 ID 创建或继续任务。选择 Desktop 时，附件也会上传到 Manus。无需公开 Sophia 的下载地址。在正文中输入路径不会触发适配器上传。
+启用本地 `file://` 引用时，用 `--file-link-root` 或 `MANUS_FILE_LINK_ROOT` 指定适配器所在机器上的附件目录绝对路径。该配置优先于允许读取会话工作目录的 `--allow-file-links`。适配器读取 `resource_link` 明确引用的普通文件，上传后把文件 ID 随消息发送。Desktop 任务使用相同的上传流程。[Manus 文件上传](https://open.manus.ai/docs/v2/file.upload)
 
-任务产物通过 HTTPS `resource_link` 返回。Sophia 把产物保存到服务器上的对应会话目录，远端任务也一样。自动保存上限为单文件 64 MiB、每轮合计 256 MiB。保存失败时保留可能过期的 Manus 临时下载链接。
+适配器通过 HTTPS `resource_link` 向客户端发送生成的文件。Manus 下载链接可能过期。
 
-如果适配器或远端 daemon 不支持指定附件目录，Sophia 会改用 ACP 内嵌资源，单文件上限 20 MiB，每轮合计上限 40 MiB。发送更大的附件需要升级适配器和相应的 daemon。
+## 目录结构
 
-其他 ACP 客户端可以发送内联图片、音频、嵌入式资源和 HTTPS 链接。默认关闭本地 `file://` 链接。用 `--file-link-root` 或 `MANUS_FILE_LINK_ROOT` 指定绝对目录后，只允许读取该目录内的普通文件。该配置优先于允许读取会话工作目录的 `--allow-file-links`。
+| 路径 | 职责 |
+| --- | --- |
+| 根包 | Go 对外接口、ACP 请求入口、模型与设备选择 |
+| [cmd/manus-acp](cmd/manus-acp) | 命令行参数、账号查询和 stdio 启动 |
+| [internal/turn](internal/turn) | 提交消息、轮询、历史回放、交互确认、结构化结果和积分 |
+| [internal/session](internal/session) | 会话状态、文件锁和原子保存 |
+| [internal/content](internal/content) | ACP 与 Manus 消息转换、附件处理 |
+| [internal/manus](internal/manus) | Manus API v2 HTTP 客户端和响应类型 |
+| [integration](integration) | 通过本地模拟 Manus 服务测试 ACP 对话 |
+| [scripts](scripts) | 安装脚本、发布构建和离线安装测试 |
 
 ## 配置与开发
 

@@ -2,56 +2,55 @@
 
 [中文使用说明](README.zh-CN.md)
 
-Use [Manus API v2](https://open.manus.im/docs/v2/introduction) from Sophia or another
-[Agent Client Protocol](https://agentclientprotocol.com/) client. This unofficial
-Go adapter runs as an ACP agent over stdio. Each session maps to one Manus task.
+`manus-acp` is a standalone, unofficial Go adapter for Manus API v2. It runs
+as an Agent Client Protocol (ACP) agent over standard input and output. Each
+ACP session maps to one Manus task. [Manus API v2](https://open.manus.ai/docs/v2/introduction)
+· [Agent Client Protocol](https://agentclientprotocol.com/)
 
-## Get started
+## Install
 
-1. Open **Settings → AI Providers → AI provider accounts** in [Sophia](https://github.com/fanlv/sophia).
-   Choose the execution environment and install **Manus**. Skip this step if you installed it from a terminal.
-2. Expand **Manus** and save a [Manus API key](https://open.manus.ai/docs/v2/authentication)
-   under **Account information**. The availability check tests the ACP connection without creating a billable task.
-3. Start a new chat with Manus. The default target is the cloud sandbox.
+Install on the machine that launches the adapter. The release scripts support
+ARM64 and x86-64 on macOS, Linux and Windows. They verify the checksum and version,
+then install the executable under your home directory.
 
-When an update is available, click **Upgrade**. To remove the program, choose
-**Manus → ⋯ → Uninstall** in the same environment and confirm the path.
-
-Use a Sophia server that includes the [Manus integration](https://github.com/fanlv/sophia/commit/588a4511ec49b2efafe4410f62c3009b1a74c73e).
-Remote execution also requires `sophia-daemon-v0.2.2` or later. If GitHub downloads
-time out, install from a terminal with a working proxy, then enable `https_proxy`
-for Manus under **Settings → AI Providers → Environment** for future updates.
-
-### Install or upgrade from a terminal
-
-Run this on the machine where Sophia launches the agent. The script supports
-macOS and Linux on ARM64 and x86-64. It verifies the release checksum and
-version, then installs under your home directory without sudo or shell changes.
+On macOS or Linux, download and run the installer.
 
 ```sh
-curl -fsSL https://github.com/fanlv/manus-acp/releases/latest/download/install.sh | sh
+curl -fsSLO https://github.com/fanlv/manus-acp/releases/latest/download/install.sh
+sh install.sh
 "$HOME/.local/bin/manus-acp" --version
 ```
 
-To pin a version, download [install.sh](https://github.com/fanlv/manus-acp/releases/latest/download/install.sh) and run `sh install.sh --version 0.1.0`.
-To uninstall, run `sh install.sh --uninstall` or remove the binary offline.
-Both keep `~/.manus-acp/sessions` and credentials. Clear saved keys separately in Sophia.
+On Windows, run the PowerShell installer.
 
-```sh
-rm -f "$HOME/.local/bin/manus-acp"
+```powershell
+Invoke-WebRequest -UseBasicParsing https://github.com/fanlv/manus-acp/releases/latest/download/install.ps1 -OutFile install.ps1
+.\install.ps1
+& (Join-Path $HOME '.local\bin\manus-acp.exe') --version
 ```
 
-On older Sophia versions, add a custom ACP provider. Use the absolute path
-printed by `echo "$HOME/.local/bin/manus-acp"` as the program and leave arguments
-empty. Set `MANUS_API_KEY` or point `MANUS_API_KEY_FILE` at a single-line key
-file outside the workspace. Keep it readable only by your user. The key file
-takes precedence over `MANUS_API_KEY`, which overrides the saved account key.
+Rerun the installer to upgrade. Use `sh install.sh --version 0.2.0` or
+`.\install.ps1 -Version 0.2.0` to pin a release. Use `sh install.sh --uninstall`
+or `.\install.ps1 -Uninstall` to remove the executable.
 
-The executable speaks newline-delimited ACP JSON over stdin/stdout. Model
-discovery is local. Device discovery makes a read-only request when a key is
-configured. The first prompt creates a Manus task and may use credits.
-Subsequent prompts continue that task. [Manus events](https://open.manus.ai/docs/v2/task-lifecycle)
-are polled and translated into text, plans, tool calls and attachment links.
+## Connect an ACP client
+
+Register a stdio agent in your ACP client. Set the command to the absolute
+path of the installed executable and leave arguments empty for the default
+cloud sandbox. Tasks use Manus-side tools. Send an empty `mcpServers` list.
+A nonempty list returns an ACP invalid parameters error.
+
+Set `MANUS_API_KEY` in the agent's environment or use `MANUS_API_KEY_FILE`
+to point to an absolute path on the machine launching the agent. The key file
+takes precedence. Store one key per file outside the workspace and restrict
+access to your user account. Run the installed executable with `--account`
+and the same credentials to verify the key in a terminal.
+[Manus API authentication](https://open.manus.ai/docs/v2/authentication)
+
+The agent speaks newline-delimited ACP JSON. The first prompt creates a Manus
+task and may use credits. Subsequent prompts continue that task. The adapter
+polls Manus events and sends text, plans, tool calls and attachment links
+through `session/update`. [Manus task lifecycle](https://open.manus.ai/docs/v2/task-lifecycle)
 
 ## Choose where the task runs
 
@@ -59,11 +58,10 @@ The machine launching `manus-acp` and the machine running the task can differ.
 With no device selected, Manus uses its cloud sandbox. Your local working
 directory is never mirrored automatically.
 
-Before the first prompt choose **Manus device** in Sophia's model picker.
-The CLI advertises `execution_device` in ACP `configOptions` with category
-`mode`. Choose the sandbox, an online cloud computer, or an authorized
-folder on an online Desktop. The adapter rechecks the selection before
-creating the task. Start a new session to switch devices.
+Clients that display ACP `configOptions` can show an **Execution device**
+selector (`execution_device`, category `mode`). Before the first prompt,
+choose the sandbox, an online cloud computer, or an authorized folder on an
+online Desktop. The adapter rechecks the selection before creating the task.
 
 Use `--device-id` to pin the target and hide the picker. Use
 `--discover-devices=false` to disable discovery. Go embedders can enable
@@ -74,7 +72,7 @@ the picker with `Config.DiscoverDevices`.
 "$HOME/.local/bin/manus-acp" --list-devices
 ```
 
-| Target | Provider arguments |
+| Target | Agent arguments |
 | --- | --- |
 | Manus cloud sandbox | Leave empty |
 | Persistent cloud computer | `--device-id <id>` |
@@ -86,7 +84,7 @@ For Desktop, allow the API key on the device and add the exact folder in Manus
 Desktop. Omitting `--working-directory` uses the ACP working directory on
 Desktop and the default workspace on a cloud computer. An invalid device or
 Desktop directory fails the request. Start a new session to change targets.
-See [task.create](https://open.manus.im/docs/v2/task.create) for the device rules.
+[Manus task creation](https://open.manus.ai/docs/v2/task.create)
 
 ## Configuration
 
@@ -119,10 +117,9 @@ Flex requires a configured Manus Flex account.
 
 ## Account and credit usage
 
-In Sophia, open **Settings → AI Providers → Manus API Key → Refresh usage**
-for the account, spendable balance and ten recent changes. These queries
-run on the selected execution host. Standalone commands need their own
-`MANUS_API_KEY` or `--api-key-file`.
+Set `MANUS_API_KEY` or use `--api-key-file` to query account and credit usage.
+Here `manus-acp` refers to the installed executable on your `PATH` or its
+absolute path.
 
 ```sh
 manus-acp --account
@@ -149,70 +146,80 @@ with `tokensAvailable: false` indicate Manus provides no token counts.
 Sync and older sessions without a baseline report only the total. Values
 use the original API units without conversion to money.
 
-## Using Manus projects and workflows in Sophia
+## Projects and ACP extensions
 
-With an updated Sophia and adapter on the execution host, select a **Manus
-project** in the Agent settings to reuse that project's instructions and files.
-Listing projects does not create a task. New jobs keep the selected project
-even after an Agent edit. Leaving the selector at its default uses the
-adapter's `--project-id` when configured.
+Set `--project-id` or `MANUS_PROJECT_ID` to use a Manus project's instructions
+and files. The task keeps its project across follow-up prompts.
 
-During a turn, expand **Plan** in the conversation to see the active and
-completed steps. Answer questions using the suggested choices or free text.
-Review the actual command and directory before allowing a terminal or
-high-credit operation once. Manus does not include a credit estimate in the
-notice. Review unsupported actions in Manus and refresh the card afterwards.
+ACP clients can call `_manus/projects` to list available projects as
+`{"projects":[{"id":"…","name":"…"}]}`. The adapter advertises the task
+extension in `agentCapabilities.promptCapabilities._meta` in the `initialize`
+response. To use the extension, include the following `_meta` in
+`session/prompt` parameters.
 
-For a Graph Prompt node, declare output variables such as `report` as usual.
-Sophia requests [structured output](https://open.manus.ai/docs/v2/structured-output)
-with a required string for each variable. A downstream node can reference
-`{{report}}`. Failed extraction fails the step, even if Manus supplied defaults.
+```json
+{
+  "io.github.fanlv.manus-acp/task": {
+    "projectId": "example-project-id",
+    "outputs": ["report"]
+  }
+}
+```
+
+Set `projectId` on the first prompt to override the configured project. Each
+name in `outputs` must be nonempty and unique. The prompt response returns
+exactly those fields as strings under the same `_meta` key. Failed extraction
+or a mismatched result returns a prompt error. After a polling interruption,
+send `/manus sync` with the same `outputs` to recover the result. [Manus structured output](https://open.manus.ai/docs/v2/structured-output)
+
+Clients that implement `_manus/confirm` may also set `interactive: true` in
+the task extension. The reverse request includes `sessionId`, `url` and `kind`.
+A `question` may include `description`, `options` and `multiple`. A
+`terminalExecute` or `apiHighCreditNotice` includes `command` and may include
+`directory`. For an `external` interaction, direct the user to `url`.
+Return `{"action":"answer","text":"…"}` for a question,
+`{"action":"accept"}` or `{"action":"reject"}` for a reviewed command or
+credit notice, or `{"action":"sync"}` to refresh after handling a wait in Manus.
 
 ## Conversations and approvals
 
 - `session/resume` reopens a local session without replay. `session/load` replays
   history from Manus. Use the same state directory, working directory, project,
   API endpoint and execution target. Use separate state directories for separate
-  accounts. State files contain task IDs, event IDs, configuration, status and the latest reported task cost.
-  API keys and message bodies stay out of these files.
+  accounts. State files contain task IDs, event IDs, configuration, status,
+  the latest reported task cost and the time of a pending reply. API keys and
+  message bodies stay out of these files.
+- If a follow-up reply arrives without a stop event, the adapter waits for
+  three polls with no new events, then checks `task.detail` twice to confirm
+  completion. If five consecutive checks predate the reply, the adapter keeps
+  the session open and prompts you to send `/manus sync`.
 - `session/cancel` stops the active Manus task. A later prompt can continue it.
   After an interrupted poll, send `/manus sync` as the entire message to fetch
   progress without resubmitting. If task creation times out before returning an
   ID, check Manus before retrying. Writes are never automatically retried.
-- Clients without the interactive cards can answer questions in ordinary
-  chat. For a terminal command, inspect the
-  displayed command and directory, then send `/manus approve <event-id>` to
-  approve it once. The adapter never asks an auto-approving ACP client to decide.
-  For other actions, open the supplied Manus link, review there and send
-  `/manus sync`. An ordinary instruction skips a pending action.
+- In ordinary chat, reply directly to answer a question. For a terminal
+  command, verify the displayed command and directory, then send
+  `/manus approve <event-id>` to approve it once. Review other actions through
+  the supplied Manus link and send `/manus sync` to refresh. An ordinary
+  instruction skips a pending action.
 
 ## Attachments
 
-In Sophia versions that support [ACP resource links](https://agentclientprotocol.com/protocol/v1/content),
-attach files or images to the message as usual. Sophia passes the selected files
-as `resource_link` blocks and restricts the adapter to its upload directory.
-For remote execution, the updated Sophia daemon stages the files on the
-execution host and sets the attachment directory there.
+The adapter accepts inline images, audio and embedded resources up to 20 MiB
+per attachment. Clients can also send HTTPS URLs as resource links. The CLI's
+ACP message limit is 64 MiB including base64 encoding and JSON.
+[ACP content blocks](https://agentclientprotocol.com/protocol/v1/content)
 
-The adapter [uploads the files to Manus](https://open.manus.ai/docs/v2/file.upload)
-and sends their IDs with the task or follow-up message, including when targeting
-Desktop. No public link to Sophia is required. Paths typed into a message do
-not trigger uploads.
+To enable local `file://` resource links, set `--file-link-root` or
+`MANUS_FILE_LINK_ROOT` to the absolute path of an attachment directory on the
+machine running the adapter. This takes precedence over `--allow-file-links`,
+which grants access within the session's working directory. The adapter reads
+explicit links to regular files, uploads them to Manus, and sends their IDs
+with the prompt. The same upload flow applies to Desktop tasks.
+[Manus file uploads](https://open.manus.ai/docs/v2/file.upload)
 
-Generated files arrive as HTTPS `resource_link` blocks. Sophia saves them
-with the conversation on the server, including files from remote tasks.
-Automatic copies are limited to 64 MiB per file and 256 MiB per turn.
-If a copy fails, Sophia retains the temporary download link, which can expire.
-
-If the adapter or daemon lacks support for a restricted attachment directory,
-Sophia sends embedded resources instead, up to 20 MiB per file and 40 MiB per
-turn. Upgrade both to use file links for larger uploads.
-
-Other ACP clients can send inline images, audio, embedded resources and HTTPS
-links. Local `file://` links are disabled by default. Set `--file-link-root`
-to an absolute directory to allow regular files inside it. This takes
-precedence over `--allow-file-links`, which permits files in the session's
-working directory.
+The adapter sends generated files to the client as HTTPS `resource_link`
+blocks. Manus download URLs can expire.
 
 ## Use from Go
 
@@ -244,11 +251,24 @@ func main() {
 }
 ```
 
+## Repository layout
+
+| Path | Responsibility |
+| --- | --- |
+| Root package | Public Go API, ACP entry points, model and device selection |
+| [cmd/manus-acp](cmd/manus-acp) | CLI flags, account queries and stdio startup |
+| [internal/turn](internal/turn) | Prompt submission, polling, replay, confirmations, results and credits |
+| [internal/session](internal/session) | Session state, file locks and atomic saves |
+| [internal/content](internal/content) | ACP and Manus message conversion, attachment handling |
+| [internal/manus](internal/manus) | Manus API v2 HTTP client and response types |
+| [integration](integration) | ACP conversations against a local mock Manus server |
+| [scripts](scripts) | Installers, release builds and offline installation tests |
+
 ## Build and release
 
 With Go 1.25 or later, run `go build -trimpath -o bin/manus-acp ./cmd/manus-acp`.
 Run `go test -race ./...` and `go vet ./...`. The tests use local HTTP servers
 and the Go ACP SDK. They require no Manus account and create no billable tasks.
-To check a release locally, run `sh scripts/build-release.sh v0.1.0` followed by
+To check a release locally, run `sh scripts/build-release.sh v0.2.0` followed by
 `sh scripts/check-install.sh`. Pushing a stable `vX.Y.Z` tag triggers the release
 workflow for macOS, Linux and Windows on ARM64 and x86-64.

@@ -56,7 +56,7 @@ func (c *Client) Resolve(ctx context.Context, target Environment, cwd string) (*
 			continue
 		}
 		if d.State != "online" {
-			return nil, fmt.Errorf("Manus device %q is %s, expected online", d.Name, d.State)
+			return nil, fmt.Errorf("expected Manus device %q to be online, got %s", d.Name, d.State)
 		}
 		switch d.Kind {
 		case "cloud_computer":

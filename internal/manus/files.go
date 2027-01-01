@@ -21,7 +21,7 @@ type fileRecord struct {
 
 func (c *Client) Upload(ctx context.Context, filename string, r io.Reader, size int64) (Part, error) {
 	if size < 0 || size > 512<<20 {
-		return Part{}, errors.New("Manus file uploads are limited to 512 MiB")
+		return Part{}, errors.New("file exceeds the Manus upload limit of 512 MiB")
 	}
 	var upload fileRecord
 	if err := c.post(ctx, "file.upload", map[string]string{"filename": filename}, &upload); err != nil {
@@ -30,7 +30,7 @@ func (c *Client) Upload(ctx context.Context, filename string, r io.Reader, size 
 	id := upload.File.ID
 	target, err := url.Parse(upload.UploadURL)
 	if err != nil || !secureURL(target) || id == "" {
-		return Part{}, errors.New("Manus returned an invalid file ID or upload URL")
+		return Part{}, errors.New("invalid file ID or upload URL in Manus response")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

@@ -5,15 +5,8 @@ import (
 	"strings"
 
 	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/fanlv/manus-acp/internal/session"
 )
-
-func validProfile(v string) bool {
-	switch v {
-	case "standard", "lite", "flex", "max", "max-medium", "max-high", "max-extra", "max-ultra":
-		return true
-	}
-	return false
-}
 
 func selector(id, name, current string, items ...string) acp.SessionConfigOption {
 	options := make(acp.SessionConfigSelectOptionsUngrouped, 0, len(items))
@@ -47,11 +40,11 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, req acp.SetSessionCo
 	if v == nil {
 		return res, acp.NewInvalidParams("expected a select option")
 	}
-	s, err := a.open(v.SessionId, false)
+	s, err := a.sessions.Open(v.SessionId)
 	if err != nil {
 		return res, err
 	}
-	defer s.close()
+	defer s.Close()
 	val := string(v.Value)
 	switch v.ConfigId {
 	case "execution_device":
@@ -59,25 +52,25 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, req acp.SetSessionCo
 			return res, err
 		}
 	case "model":
-		if !validProfile(val) || strings.Contains(val, "-") {
+		if !session.ValidProfile(val) || strings.Contains(val, "-") {
 			return res, acp.NewInvalidParams("unknown Manus model")
 		}
 		if val != "max" || !strings.HasPrefix(s.Profile, "max") {
 			s.Profile = val
 		}
 	case "thought_level":
-		if !strings.HasPrefix(s.Profile, "max") || !validProfile("max-"+val) {
+		if !strings.HasPrefix(s.Profile, "max") || !session.ValidProfile("max-"+val) {
 			return res, acp.NewInvalidParams("expected a supported Max thinking level")
 		}
 		s.Profile = "max-" + val
 	default:
 		return res, acp.NewInvalidParams("unknown configId")
 	}
-	if err := s.save(); err != nil {
+	if err := s.Save(); err != nil {
 		return res, err
 	}
 	res.ConfigOptions = a.sessionOptions(ctx, s)
-	err = notify(ctx, s.id, acp.SessionUpdate{ConfigOptionUpdate: &acp.SessionConfigOptionUpdate{
+	err = s.Notify(ctx, acp.SessionUpdate{ConfigOptionUpdate: &acp.SessionConfigOptionUpdate{
 		SessionUpdate: "config_option_update", ConfigOptions: res.ConfigOptions,
 	}})
 	return res, err

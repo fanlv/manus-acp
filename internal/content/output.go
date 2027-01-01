@@ -1,8 +1,7 @@
-package manusacp
+package content
 
 import (
-	"context"
-	"fmt"
+	"cmp"
 	"net/url"
 	"path"
 	"regexp"
@@ -12,20 +11,11 @@ import (
 	"github.com/fanlv/manus-acp/internal/manus"
 )
 
-func first(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 var markdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\((<[^>\n]+>|[^)\n]+)\)`)
 
 // A sandbox path has no meaning on the client. Send each downloadable
 // attachment once as a standard content block, including on session/load.
-func emitMessage(ctx context.Context, id acp.SessionId, msg manus.EventMessage, user bool) error {
+func messageUpdates(msg manus.EventMessage, user bool) []acp.SessionUpdate {
 	text := msg.Content
 	if len(msg.Question.Options) > 0 {
 		text += "\n\n- " + strings.Join(msg.Question.Options, "\n- ")
@@ -37,14 +27,14 @@ func emitMessage(ctx context.Context, id acp.SessionId, msg manus.EventMessage, 
 		if name == "" && file.Path != "" {
 			name = path.Base(file.Path)
 		}
-		name = first(name, "attachment")
+		name = cmp.Or(name, "attachment")
 		u, err := url.Parse(file.URL)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
 			text += "\n\n" + name
 			continue
 		}
-		// Keep the author's link label, without the temporary URL or the
-		// sandbox-only destination. Sophia will provide a durable link.
+		// Keep the author's link label in the message and send the download
+		// URL in the resource link.
 		text = markdownLink.ReplaceAllStringFunc(text, func(link string) string {
 			parts := markdownLink.FindStringSubmatch(link)
 			dest := strings.Trim(parts[2], "<>")
@@ -64,6 +54,7 @@ func emitMessage(ctx context.Context, id acp.SessionId, msg manus.EventMessage, 
 		}
 		links = append(links, block)
 	}
+	updates := make([]acp.SessionUpdate, 0, len(links)+1)
 	emit := acp.UpdateAgentMessage
 	if user {
 		emit = acp.UpdateUserMessage
@@ -72,28 +63,25 @@ func emitMessage(ctx context.Context, id acp.SessionId, msg manus.EventMessage, 
 		if !user {
 			text += "\n\n"
 		}
-		if err := notify(ctx, id, emit(acp.TextBlock(text))); err != nil {
-			return err
-		}
+		updates = append(updates, emit(acp.TextBlock(text)))
 	}
 	for _, block := range links {
-		if err := notify(ctx, id, emit(block)); err != nil {
-			return err
-		}
+		updates = append(updates, emit(block))
 	}
-	return nil
+	return updates
 }
 
-func emitEvent(ctx context.Context, id acp.SessionId, e manus.Event, replay bool) error {
+// Updates renders one event. User messages are only echoed during history replay.
+func Updates(e manus.Event, replay bool) []acp.SessionUpdate {
 	var update acp.SessionUpdate
 	switch e.Type {
 	case "user_message":
 		if !replay {
 			return nil
 		}
-		return emitMessage(ctx, id, e.User, true)
+		return messageUpdates(e.User, true)
 	case "assistant_message":
-		return emitMessage(ctx, id, e.Assistant, false)
+		return messageUpdates(e.Assistant, false)
 	case "tool_used":
 		t := e.Tool
 		// Manus can append follow-up suggestions after "stopped", even
@@ -111,12 +99,12 @@ func emitEvent(ctx context.Context, id acp.SessionId, e manus.Event, replay bool
 		case "pending_confirmation":
 			status = acp.ToolCallStatusPending
 		}
-		title := first(t.Brief, t.Description, t.Message.Action, t.Tool, "Manus")
-		opts := []acp.ToolCallStartOpt{acp.WithStartStatus(status), acp.WithStartName(first(t.Tool, "manus"))}
+		title := cmp.Or(t.Brief, t.Description, t.Message.Action, t.Tool, "Manus")
+		opts := []acp.ToolCallStartOpt{acp.WithStartStatus(status), acp.WithStartName(cmp.Or(t.Tool, "manus"))}
 		if t.Description != "" && t.Description != title {
 			opts = append(opts, acp.WithStartContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock(t.Description))}))
 		}
-		update = acp.StartToolCall(acp.ToolCallId(first(t.ActionID, e.ID)), title, opts...)
+		update = acp.StartToolCall(acp.ToolCallId(cmp.Or(t.ActionID, e.ID)), title, opts...)
 	case "plan_update":
 		entries := make([]acp.PlanEntry, 0, len(e.Plan.Steps))
 		for _, step := range e.Plan.Steps {
@@ -136,36 +124,9 @@ func emitEvent(ctx context.Context, id acp.SessionId, e manus.Event, replay bool
 		if !replay {
 			return nil
 		}
-		update = acp.UpdateAgentMessageText(first(e.Error.Content, e.Error.Type, "Manus task failed") + "\n\n")
+		update = acp.UpdateAgentMessageText(cmp.Or(e.Error.Content, e.Error.Type, "Manus task failed") + "\n\n")
 	default:
 		return nil
 	}
-	return notify(ctx, id, update)
-}
-
-func (s *session) link() string { return "https://manus.im/app/" + url.PathEscape(s.TaskID) }
-
-func (a *Agent) waiting(ctx context.Context, s *session, w manus.Waiting, answered bool) error {
-	s.ApprovalID = ""
-	if w.Type == "messageAskUser" || w.Type == "cascadeAskUser" {
-		if answered {
-			return nil
-		}
-		return notify(ctx, s.id, acp.UpdateAgentMessageText(first(w.Description, "Please answer the question in Manus: "+s.link())))
-	}
-	// Some ACP clients automatically allow permission requests. Only a new
-	// user prompt with this exact event ID may approve this one command.
-	if w.Type == "terminalExecute" && w.ID != "" {
-		command, dir, err := a.api.Command(ctx, s.TaskID, w.ID)
-		if err == nil {
-			text := fmt.Sprintf("Manus requests a terminal command in %q:\n\n%q\n\nTo approve it once, reply with `/manus approve %s`. A different instruction skips the action. [Review in Manus](%s)", dir, command, w.ID, s.link())
-			if err := notify(ctx, s.id, acp.UpdateAgentMessageText(text)); err != nil {
-				return err
-			}
-			s.ApprovalID = w.ID
-			return nil
-		}
-	}
-	text := fmt.Sprintf("%s\n\n[Review in Manus](%s), then send `/manus sync` to fetch progress. A new instruction skips the pending action.", first(w.Description, "Manus needs confirmation."), s.link())
-	return notify(ctx, s.id, acp.UpdateAgentMessageText(text))
+	return []acp.SessionUpdate{update}
 }

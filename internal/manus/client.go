@@ -30,7 +30,7 @@ func New(base, key string) (*Client, error) {
 	}
 	u, err := url.Parse(base)
 	if err != nil || !secureURL(u) || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("Manus API base URL must be HTTPS or loopback HTTP without credentials, query or fragment")
+		return nil, errors.New("expected an HTTPS or loopback HTTP Manus API base URL without credentials, query or fragment")
 	}
 	if u.Path == "" {
 		base += "/v2"
@@ -120,7 +120,7 @@ func (c *Client) request(ctx context.Context, method string, query url.Values, p
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, 0, fmt.Errorf("Manus %s: %w", method, err)
+		return 0, 0, fmt.Errorf("request to Manus %s: %w", method, err)
 	}
 	defer resp.Body.Close()
 	status := resp.StatusCode
@@ -128,14 +128,14 @@ func (c *Client) request(ctx context.Context, method string, query url.Values, p
 	const limit = 32 << 20
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return status, retry, fmt.Errorf("Manus %s: %w", method, err)
+		return status, retry, fmt.Errorf("request to Manus %s: %w", method, err)
 	}
 	if len(b) > limit {
-		return status, retry, fmt.Errorf("Manus %s response exceeds %d bytes", method, limit)
+		return status, retry, fmt.Errorf("response from Manus %s exceeds %d bytes", method, limit)
 	}
 	var env envelope
 	if err := json.Unmarshal(b, &env); err != nil {
-		return status, retry, fmt.Errorf("Manus %s (HTTP %d): invalid response: %w", method, status, err)
+		return status, retry, fmt.Errorf("invalid response from Manus %s (HTTP %d): %w", method, status, err)
 	}
 	if status < 200 || status >= 300 || !env.OK {
 		msg := fmt.Sprintf("Manus %s (HTTP %d, request %s): %s %s", method, status, env.RequestID, env.Error.Code, env.Error.Message)
@@ -143,7 +143,7 @@ func (c *Client) request(ctx context.Context, method string, query url.Values, p
 	}
 	if out != nil {
 		if err = json.Unmarshal(b, out); err != nil {
-			err = fmt.Errorf("Manus %s (request %s): %w", method, env.RequestID, err)
+			err = fmt.Errorf("decode Manus %s response (request %s): %w", method, env.RequestID, err)
 		}
 	}
 	return status, retry, err

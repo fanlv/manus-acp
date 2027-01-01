@@ -1,4 +1,4 @@
-package manusacp
+package content
 
 import (
 	"encoding/json"
@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	acp "github.com/caelis-labs/acp-go-sdk"
+	"github.com/fanlv/manus-acp/internal/manus"
 )
 
 func TestAttachments(t *testing.T) {
@@ -52,19 +53,19 @@ func TestAttachments(t *testing.T) {
 	if err := os.WriteFile(file, []byte("data"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{StateDir: t.TempDir(), APIKey: "fake", BaseURL: api.URL}
-	agent, err := New(cfg)
+	var files Files
+	client, err := manus.New(api.URL, "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resource := func(file string) acp.ContentBlock {
 		return acp.ContentBlock{ResourceLink: &acp.ContentBlockResourceLink{Uri: (&url.URL{Scheme: "file", Path: filepath.ToSlash(file)}).String()}}
 	}
-	if _, err := agent.message(t.Context(), dir, []acp.ContentBlock{resource(file)}); err == nil {
+	if _, err := files.Message(t.Context(), client, dir, []acp.ContentBlock{resource(file)}); err == nil {
 		t.Fatal("access enabled by default")
 	}
-	agent.allowFileLinks = true
-	if _, err := agent.message(t.Context(), dir, []acp.ContentBlock{resource(filepath.Join(dir, "..", "other"))}); err == nil {
+	files.AllowFileLinks = true
+	if _, err := files.Message(t.Context(), client, dir, []acp.ContentBlock{resource(filepath.Join(dir, "..", "other"))}); err == nil {
 		t.Fatal("allowed traversal")
 	}
 	outside := filepath.Join(t.TempDir(), "private")
@@ -73,7 +74,7 @@ func TestAttachments(t *testing.T) {
 	}
 	link := filepath.Join(dir, "link")
 	if os.Symlink(outside, link) == nil {
-		if _, err := agent.message(t.Context(), dir, []acp.ContentBlock{resource(link)}); err == nil {
+		if _, err := files.Message(t.Context(), client, dir, []acp.ContentBlock{resource(link)}); err == nil {
 			t.Fatal("allowed escaping symlink")
 		}
 	}
@@ -87,7 +88,7 @@ func TestAttachments(t *testing.T) {
     ]`), &blocks); err != nil {
 		t.Fatal(err)
 	}
-	msg, err := agent.message(t.Context(), dir, append(blocks, resource(file)))
+	msg, err := files.Message(t.Context(), client, dir, append(blocks, resource(file)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,36 +98,20 @@ func TestAttachments(t *testing.T) {
 	}
 }
 
-func TestSessionIsolation(t *testing.T) {
-	cfg := Config{StateDir: t.TempDir()}
-	a, err := New(cfg)
-	if err != nil {
+func TestInlineValidation(t *testing.T) {
+	// The first padded block lands exactly at a decoder read boundary.
+	for _, data := range []string{"", "bad", "YQ==YQ==", strings.Repeat("YWFh", 4095) + "YQ==YQ=="} {
+		if _, err := inline("file", "photo", data, "image/png"); err == nil {
+			t.Errorf("accepted invalid base64 of length %d", len(data))
+		}
+	}
+	if _, err := inline("file", "photo", "YQ==\r\n", "image/png"); err != nil {
 		t.Fatal(err)
 	}
-	s, err := a.newSession(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	if _, err := inlineText("message.txt", strings.Repeat("x", inlineLimit+1), "text/plain"); err == nil {
+		t.Fatal("accepted oversized text")
 	}
-	if _, err := a.open("../other", true); err == nil {
-		t.Fatal("path traversal")
-	}
-	if _, err := a.restore(t.Context(), s.id, t.TempDir(), false); err == nil {
-		t.Fatal("different cwd")
-	}
-	other, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	active, err := a.open(s.id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := other.open(s.id, true); err == nil {
-		t.Fatal("concurrent session accepted")
-	}
-	active.close()
-	other.target.Device.DeviceID = "another-device"
-	if _, err := other.open(s.id, true); err == nil {
-		t.Fatal("different execution target accepted")
+	if part, err := inlineText("message.txt", "hello", "text/plain"); err != nil || part.FileData != "data:text/plain;base64,aGVsbG8=" {
+		t.Fatalf("invalid text attachment: %+v (%v)", part, err)
 	}
 }

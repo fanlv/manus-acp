@@ -1,6 +1,7 @@
 package manusacp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 
 	acp "github.com/caelis-labs/acp-go-sdk"
 	"github.com/fanlv/manus-acp/internal/manus"
+	"github.com/fanlv/manus-acp/internal/session"
 )
 
 // Keep discovery bounded during model probes. Resolve rechecks the chosen
@@ -32,13 +34,6 @@ func (a *Agent) onlineDevices(ctx context.Context) ([]manus.Device, error) {
 		a.devices.items, a.devices.expires = devices, time.Now().Add(time.Minute)
 	}
 	return devices, err
-}
-
-func (s *session) device() manus.Environment {
-	if s.Target.Device.DeviceID != "" {
-		return s.Target.Device
-	}
-	return s.Selection
 }
 
 // One opaque value per device/folder pair. A config value from the client
@@ -71,27 +66,27 @@ func (a *Agent) deviceChoices(ctx context.Context) ([]deviceChoice, error) {
 		}
 		switch d.Kind {
 		case "cloud_computer":
-			choices = append(choices, deviceChoice{manus.Environment{DeviceID: d.ID}, "Cloud Computer · " + first(d.Name, d.ID)})
+			choices = append(choices, deviceChoice{manus.Environment{DeviceID: d.ID}, "Cloud Computer · " + cmp.Or(d.Name, d.ID)})
 		case "desktop":
 			for _, f := range d.Folders {
 				if f.Path == "" {
 					continue
 				}
-				choices = append(choices, deviceChoice{manus.Environment{DeviceID: d.ID, Directory: f.Path}, "Desktop · " + first(d.Name, d.ID) + " · " + f.Path})
+				choices = append(choices, deviceChoice{manus.Environment{DeviceID: d.ID, Directory: f.Path}, "Desktop · " + cmp.Or(d.Name, d.ID) + " · " + f.Path})
 			}
 		}
 	}
 	return choices, nil
 }
 
-func (a *Agent) sessionOptions(ctx context.Context, s *session) []acp.SessionConfigOption {
+func (a *Agent) sessionOptions(ctx context.Context, s *session.Session) []acp.SessionConfigOption {
 	opts := options(s.Profile)
 	if s.Target.Device.DeviceID != "" || !a.discoverDevices || !a.api.Authenticated() {
 		return opts
 	}
 	// Missing device access must not break sandbox use or session recovery.
 	choices, _ := a.deviceChoices(ctx)
-	current := s.device()
+	current := s.Device()
 	found := false
 	var items acp.SessionConfigSelectOptionsUngrouped
 	for _, choice := range choices {
@@ -113,11 +108,11 @@ func (a *Agent) sessionOptions(ctx context.Context, s *session) []acp.SessionCon
 	return append(opts, sel)
 }
 
-func (a *Agent) selectDevice(ctx context.Context, s *session, value string) error {
+func (a *Agent) selectDevice(ctx context.Context, s *session.Session, value string) error {
 	if !a.discoverDevices || s.Target.Device.DeviceID != "" || !a.api.Authenticated() {
 		return acp.NewInvalidParams("device selection is disabled or pinned by --device-id")
 	}
-	if deviceValue(s.device()) == value {
+	if deviceValue(s.Device()) == value {
 		return nil
 	}
 	if s.TaskID != "" {

@@ -14,7 +14,7 @@ for os in darwin linux windows; do
             -o "dist/manus-acp-$os-$arch$ext" ./cmd/manus-acp
     done
 done
-cp install.sh install.ps1 dist/
+cp scripts/install.sh scripts/install.ps1 dist/
 printf '%s\n' "$version" > dist/VERSION
 cd dist
 set -- manus-acp-darwin-* manus-acp-linux-* manus-acp-windows-*.exe install.sh install.ps1 VERSION
