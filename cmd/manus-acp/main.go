@@ -17,6 +17,7 @@ import (
 	"github.com/eino-contrib/acp/transport/stdio"
 	manusacp "github.com/fanlv/manus-acp"
 	"github.com/fanlv/manus-acp/internal/manus"
+	"github.com/fanlv/manus-acp/internal/release"
 )
 
 func main() {
@@ -40,6 +41,25 @@ func run(ctx context.Context, flags *flag.FlagSet, args []string, out io.Writer)
 		return serve(ctx, opts.config)
 	case "version":
 		_, err := fmt.Fprintln(out, "manus-acp", manusacp.Version)
+		return err
+	case "latest-version", "upgrade":
+		latest, err := release.Latest(ctx)
+		if err != nil {
+			return err
+		}
+		if opts.command == "latest-version" {
+			_, err = fmt.Fprintln(out, latest)
+			return err
+		}
+		updated, err := release.Upgrade(ctx, manusacp.Version, latest)
+		if err != nil {
+			return err
+		}
+		if updated {
+			_, err = fmt.Fprintf(out, "Upgraded manus-acp %s to %s\n", manusacp.Version, latest)
+		} else {
+			_, err = fmt.Fprintf(out, "No upgrade needed (installed %s, latest %s)\n", manusacp.Version, latest)
+		}
 		return err
 	}
 	client, err := manus.New(opts.config.BaseURL, opts.config.APIKey)

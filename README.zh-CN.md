@@ -24,7 +24,19 @@ Invoke-WebRequest -UseBasicParsing https://github.com/fanlv/manus-acp/releases/l
 & (Join-Path $HOME '.local\bin\manus-acp.exe') --version
 ```
 
-重新运行安装脚本即可升级。指定版本可用 `sh install.sh --version 0.2.0` 或 `.\install.ps1 -Version 0.2.0`。卸载可用 `sh install.sh --uninstall` 或 `.\install.ps1 -Uninstall`。
+## 查看版本和升级
+
+以下命令都不需要 Manus API 密钥。如果安装目录不在 PATH 中，请使用上面的可执行文件路径。
+
+| 命令 | 用途 |
+| --- | --- |
+| `manus-acp --version` | 离线显示本机版本，例如 `manus-acp 0.2.1` |
+| `manus-acp latest-version` | 只输出最新稳定版的版本号，例如 `0.2.1` |
+| `manus-acp upgrade` | 有更新时升级当前可执行文件，保留会话和凭据 |
+
+`latest-version` 优先从 GitHub 最新发布页的跳转地址读取版本，失败时改查 GitHub Releases API。只有实际升级才会下载发布附件。程序会先校验 SHA-256 和新程序的版本号，再替换原文件。若无法连接附件域名，可在启动环境中设置 `HTTPS_PROXY`。
+
+尚未提供 `upgrade` 的旧版或本地 `dev` 构建可重新运行安装脚本。指定版本可用 `sh install.sh --version 0.2.0` 或 `.\install.ps1 -Version 0.2.0`。卸载可用 `sh install.sh --uninstall` 或 `.\install.ps1 -Uninstall`。
 
 ## 接入 ACP 客户端
 

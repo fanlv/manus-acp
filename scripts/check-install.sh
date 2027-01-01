@@ -12,8 +12,11 @@ cat > "$work/curl" <<'CURL'
 #!/bin/sh
 set -eu
 out=
+head= redirect=
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        -I) head=1 ;;
+        -w) shift; redirect=$1 ;;
         -o) shift; out=$1 ;;
         https://*) url=$1 ;;
     esac
@@ -21,7 +24,9 @@ while [ "$#" -gt 0 ]; do
 done
 base=https://github.com/fanlv/manus-acp/releases
 case "$url" in
-    "$base/latest/download/VERSION") cat "$ASSETS/VERSION" ;;
+    "$base/latest")
+        [ "$head" = 1 ] && [ "$redirect" = '%{redirect_url}' ] || exit 2
+        printf '%s/tag/v%s' "$base" "$(cat "$ASSETS/VERSION")" ;;
     "$base/download/v$(cat "$ASSETS/VERSION")/"*)
         cp "$ASSETS/${url##*/}" "$out"
         if [ "${CORRUPT:-}" = 1 ]; then printf '\nbroken\n' >> "$out"; fi ;;

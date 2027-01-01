@@ -36,11 +36,19 @@ func (o *options) parse(flags *flag.FlagSet, args []string) error {
 	flags.IntVar(&o.limit, "limit", 20, "records per --usage-history page (1-100)")
 	flags.StringVar(&o.cursor, "cursor", "", "next_cursor from a previous --usage-history page")
 	commands := map[string]*bool{
-		"list-devices":  flags.Bool("list-devices", false, "print registered Manus devices as JSON and exit"),
-		"account":       flags.Bool("account", false, "print the authenticated Manus user as JSON and exit"),
-		"usage":         flags.Bool("usage", false, "print available Manus credits and refresh details as JSON and exit"),
-		"usage-history": flags.Bool("usage-history", false, "print a page of signed credit changes as JSON and exit"),
-		"version":       flags.Bool("version", false, "print version and exit"),
+		"list-devices":   flags.Bool("list-devices", false, "print registered Manus devices as JSON and exit"),
+		"account":        flags.Bool("account", false, "print the authenticated Manus user as JSON and exit"),
+		"usage":          flags.Bool("usage", false, "print available Manus credits and refresh details as JSON and exit"),
+		"usage-history":  flags.Bool("usage-history", false, "print a page of signed credit changes as JSON and exit"),
+		"version":        flags.Bool("version", false, "print the installed version and exit"),
+		"latest-version": flags.Bool("latest-version", false, "print the latest stable version (manus-acp latest-version)"),
+		"upgrade":        flags.Bool("upgrade", false, "upgrade this executable to the latest stable release (manus-acp upgrade)"),
+	}
+	if len(args) == 1 {
+		switch args[0] {
+		case "version", "latest-version", "upgrade":
+			args = []string{"--" + args[0]}
+		}
 	}
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -53,7 +61,7 @@ func (o *options) parse(flags *flag.FlagSet, args []string) error {
 			continue
 		}
 		if o.command != "" {
-			return errors.New("choose only one of --version, --list-devices, --account, --usage or --usage-history")
+			return errors.New("choose only one of --version, --latest-version, --upgrade, --list-devices, --account, --usage or --usage-history")
 		}
 		o.command = name
 	}
@@ -66,7 +74,8 @@ func (o *options) parse(flags *flag.FlagSet, args []string) error {
 	if o.command != "usage-history" && pageFlags {
 		return errors.New("--limit and --cursor require --usage-history")
 	}
-	if o.command == "version" {
+	switch o.command {
+	case "version", "latest-version", "upgrade":
 		return nil
 	}
 	key, err := readKey(*keyFile)

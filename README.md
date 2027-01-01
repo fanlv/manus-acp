@@ -29,7 +29,25 @@ Invoke-WebRequest -UseBasicParsing https://github.com/fanlv/manus-acp/releases/l
 & (Join-Path $HOME '.local\bin\manus-acp.exe') --version
 ```
 
-Rerun the installer to upgrade. Use `sh install.sh --version 0.2.0` or
+## Check versions and upgrade
+
+These commands work without a Manus API key. If the installation directory
+is outside your PATH, use the executable path shown above.
+
+| Command | Result |
+| --- | --- |
+| `manus-acp --version` | Prints the installed version offline, for example `manus-acp 0.2.1` |
+| `manus-acp latest-version` | Prints just the latest stable version, for example `0.2.1` |
+| `manus-acp upgrade` | Updates the current executable only if a newer release is available |
+
+`latest-version` reads the GitHub Latest redirect and falls back to the GitHub
+Releases API. Only an upgrade downloads release assets. It verifies the SHA-256
+checksum and the new binary's version before replacing the executable. If the
+asset host is unreachable, configure `HTTPS_PROXY` in the launch environment.
+Existing sessions and credentials are preserved.
+
+For older versions without `upgrade` or local `dev` builds, rerun the installer.
+Use `sh install.sh --version 0.2.0` or
 `.\install.ps1 -Version 0.2.0` to pin a release. Use `sh install.sh --uninstall`
 or `.\install.ps1 -Uninstall` to remove the executable.
 
@@ -274,6 +292,7 @@ func main() {
 | --- | --- |
 | Root package | Public Go API, ACP entry points, model and device selection |
 | [cmd/manus-acp](cmd/manus-acp) | CLI flags, account queries and stdio startup |
+| [internal/release](internal/release) | GitHub release discovery and verified CLI upgrades |
 | [internal/turn](internal/turn) | Prompt submission, polling, replay, confirmations, results and credits |
 | [internal/session](internal/session) | Session state, file locks and atomic saves |
 | [internal/content](internal/content) | ACP and Manus message conversion, attachment handling |

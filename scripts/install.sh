@@ -25,7 +25,11 @@ main() {
     fi
 
     if [ "$#" -eq 0 ]; then
-        version=$(fetch "$releases/latest/download/VERSION")
+        location=$(fetch --no-location -I -o /dev/null -w '%{redirect_url}' "$releases/latest")
+        case "$location" in
+            "$releases/tag/v"*) version=${location#"$releases/tag/v"} ;;
+            *) fail 'invalid latest release redirect' ;;
+        esac
     elif [ "$#" -eq 1 ] && [ "$1" = --uninstall ]; then
         rm -f "$target"
         printf 'Removed %s. Session data and credentials were kept.\n' "$target"

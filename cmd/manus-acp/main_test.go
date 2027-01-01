@@ -64,6 +64,25 @@ func TestCommandOptions(t *testing.T) {
 	}
 }
 
+func TestReleaseCommands(t *testing.T) {
+	t.Setenv("MANUS_API_KEY_FILE", "invalid")
+	for _, name := range []string{"version", "latest-version", "upgrade"} {
+		for _, arg := range []string{name, "--" + name} {
+			var opts options
+			if err := opts.parse(flag.NewFlagSet("manus-acp", flag.ContinueOnError), []string{arg}); err != nil || opts.command != name {
+				t.Errorf("%s selected %q, error %v", arg, opts.command, err)
+			}
+		}
+	}
+	t.Setenv("MANUS_API_KEY_FILE", "")
+	for _, args := range [][]string{{"upgrade", "--version"}, {"--upgrade", "--account"}, {"--latest-version", "--limit", "2"}, {"--latest-version", "--upgrade"}} {
+		var opts options
+		if err := opts.parse(flag.NewFlagSet("manus-acp", flag.ContinueOnError), args); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+}
+
 func TestReadOnlyCommands(t *testing.T) {
 	t.Setenv("MANUS_API_KEY_FILE", "")
 	t.Setenv("MANUS_API_KEY", "fake")

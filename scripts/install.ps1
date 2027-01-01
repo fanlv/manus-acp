@@ -12,7 +12,21 @@ if (Test-Path -LiteralPath $target) {
 }
 if ($Uninstall) { Write-Output "Removed $target. Session data and credentials were kept."; return }
 
-if (!$Version) { $Version = (Invoke-RestMethod "$base/latest/download/VERSION").ToString().Trim() }
+if (!$Version) {
+    $request = [Net.WebRequest]::Create("$base/latest")
+    $request.Method = 'HEAD'
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = 15000
+    $response = $request.GetResponse()
+    try {
+        $location = $response.Headers['Location']
+        $prefix = "$base/tag/"
+        if (!$location -or !$location.StartsWith($prefix + 'v')) { throw 'Invalid latest release redirect' }
+        $Version = $location.Substring($prefix.Length)
+    } finally {
+        $response.Close()
+    }
+}
 $Version = $Version -replace '^v', ''
 if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release version' }
 $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
