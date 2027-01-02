@@ -98,12 +98,13 @@ ACP 客户端可调用 `_manus/projects` 获取项目列表，返回格式为 `{
 {
   "io.github.fanlv.manus-acp/task": {
     "projectId": "example-project-id",
+    "mainModelId": "example-model-id",
     "outputs": ["report"]
   }
 }
 ```
 
-首条消息可用 `projectId` 覆盖默认项目。`outputs` 中的字段名须非空且不重复。响应中同名的 `_meta` 键会返回这些字段，值均为字符串。提取失败或结果字段不符时，本轮请求会报错。轮询中断后，可带上相同的 `outputs` 发送 `/manus sync` 取回结果。[Manus 结构化输出](https://open.manus.ai/docs/v2/structured-output)
+首条消息可用 `projectId` 覆盖默认项目。`initialize` 声明 `"io.github.fanlv.manus-acp/modelSelection": true` 时，客户端也可通过 `mainModelId`（及可选的 `subModelId`）透传指定模型 ID；续聊清空已绑定的指定模型时，适配器会自动向 Manus 发送 `"auto"` 恢复自动路由。`outputs` 中的字段名须非空且不重复。响应中同名的 `_meta` 键会返回这些字段，值均为字符串。提取失败或结果字段不符时，本轮请求会报错。轮询中断后，可带上相同的 `outputs` 发送 `/manus sync` 取回结果。[Manus 结构化输出](https://open.manus.ai/docs/v2/structured-output)
 
 实现 `_manus/confirm` 的客户端可在任务扩展中设置 `interactive: true`，接收含 `sessionId`、`url` 和 `kind` 的反向请求。`question` 可带 `description`、`options` 和 `multiple`。`terminalExecute` 和 `apiHighCreditNotice` 带有 `command`，也可能带 `directory`。遇到 `external` 时，使用 `url` 引导用户到 Manus。回答问题时返回 `{"action":"answer","text":"…"}`。核对命令或积分操作后返回 `{"action":"accept"}` 或 `{"action":"reject"}`。在 Manus 处理后可返回 `{"action":"sync"}` 刷新进度。
 

@@ -25,6 +25,8 @@ type Config struct {
 	StateDir         string
 	ProjectID        string
 	Profile          string
+	MainModelID      string
+	SubModelID       string
 	DeviceID         string
 	WorkingDirectory string
 	Worktree         bool
@@ -70,6 +72,14 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.FileLinkRoot != "" && !filepath.IsAbs(cfg.FileLinkRoot) {
 		return nil, errors.New("file link root must be an absolute path")
 	}
+	mainModelID, err := turn.ValidateModelID(cfg.MainModelID)
+	if err != nil {
+		return nil, err
+	}
+	subModelID, err := turn.ValidateModelID(cfg.SubModelID)
+	if err != nil {
+		return nil, err
+	}
 	target := session.Target{
 		API:       client.BaseURL(),
 		ProjectID: cfg.ProjectID,
@@ -88,9 +98,11 @@ func New(cfg Config) (*Agent, error) {
 		sessions:        sessions,
 		discoverDevices: cfg.DiscoverDevices,
 		turns: turn.Runner{
-			API:          client,
-			PollInterval: cfg.PollInterval,
-			Files:        content.Files{AllowFileLinks: cfg.AllowFileLinks, FileLinkRoot: cfg.FileLinkRoot},
+			API:                client,
+			PollInterval:       cfg.PollInterval,
+			DefaultMainModelID: mainModelID,
+			DefaultSubModelID:  subModelID,
+			Files:              content.Files{AllowFileLinks: cfg.AllowFileLinks, FileLinkRoot: cfg.FileLinkRoot},
 		},
 	}, nil
 }
@@ -102,7 +114,10 @@ func (a *Agent) SetClientConnection(client *conn.AgentConnection) {
 
 func (a *Agent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
 	prompt := acp.PromptCapabilities{Image: true, Audio: true, EmbeddedContext: true,
-		Meta: map[string]any{turn.TaskExtension: true}}
+		Meta: map[string]any{
+			turn.TaskExtension:           true,
+			turn.ModelSelectionExtension: true,
+		}}
 	if a.turns.Files.FileLinkRoot != "" {
 		// Only the launcher can grant access to staged attachments outside cwd.
 		prompt.Meta["io.github.fanlv.manus-acp/fileLinks"] = true

@@ -12,6 +12,7 @@ func TestConfigValidation(t *testing.T) {
 	for _, cfg := range []adapter.Config{
 		{StateDir: "relative"}, {FileLinkRoot: "relative"}, {Profile: "max-missing"},
 		{WorkingDirectory: "/work"}, {Worktree: true}, {PollInterval: -time.Second},
+		{MainModelID: "bad\nmodel"}, {SubModelID: string(make([]byte, 129))},
 	} {
 		if _, err := adapter.New(cfg); err == nil {
 			t.Errorf("invalid config accepted: %+v", cfg)
@@ -33,6 +34,9 @@ func TestFileLinkCapability(t *testing.T) {
 		_, staged := res.AgentCapabilities.PromptCapabilities.Meta[key]
 		if staged != (root != "") {
 			t.Fatalf("incorrect staged attachment capability for %q", root)
+		}
+		if res.AgentCapabilities.PromptCapabilities.Meta["io.github.fanlv.manus-acp/modelSelection"] != true {
+			t.Fatal("missing modelSelection capability")
 		}
 	}
 }

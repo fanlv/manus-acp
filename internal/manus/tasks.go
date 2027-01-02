@@ -32,10 +32,21 @@ type CreateRequest struct {
 	Message     Message         `json:"message"`
 	Profile     string          `json:"agent_profile"`
 	ProjectID   string          `json:"project_id,omitempty"`
+	MainModelID string          `json:"main_model_id,omitempty"`
+	SubModelID  string          `json:"sub_model_id,omitempty"`
 	Interactive bool            `json:"interactive_mode"`
 	Schema      json.RawMessage `json:"structured_output_schema,omitempty"`
 	AsyncTitle  bool            `json:"async_title"`
 	Environment *Environment    `json:"execution_environment,omitempty"`
+}
+
+type SendRequest struct {
+	TaskID      string          `json:"task_id"`
+	Message     Message         `json:"message"`
+	Profile     string          `json:"agent_profile"`
+	MainModelID string          `json:"main_model_id,omitempty"`
+	SubModelID  string          `json:"sub_model_id,omitempty"`
+	Schema      json.RawMessage `json:"structured_output_schema,omitempty"`
 }
 
 func (c *Client) Create(ctx context.Context, req CreateRequest) (string, error) {
@@ -51,15 +62,11 @@ func (c *Client) Create(ctx context.Context, req CreateRequest) (string, error) 
 	return resp.ID, nil
 }
 
-func (c *Client) Send(ctx context.Context, id, profile string, msg Message, schema json.RawMessage) error {
+func (c *Client) Send(ctx context.Context, req SendRequest) error {
 	var resp struct {
 		Status string `json:"status"`
 	}
-	payload := map[string]any{"task_id": id, "message": msg, "agent_profile": profile}
-	if len(schema) > 0 {
-		payload["structured_output_schema"] = schema
-	}
-	if err := c.post(ctx, "task.sendMessage", payload, &resp); err != nil {
+	if err := c.post(ctx, "task.sendMessage", req, &resp); err != nil {
 		return err
 	}
 	switch resp.Status {

@@ -113,6 +113,8 @@ Flags override the corresponding environment variables.
 | `--api-key-file` | `MANUS_API_KEY_FILE` | Use `MANUS_API_KEY` |
 | `--profile` | `MANUS_AGENT_PROFILE` | `standard` |
 | `--project-id` | `MANUS_PROJECT_ID` | No Manus project |
+| `--main-model` | `MANUS_MAIN_MODEL` | Automatic routing |
+| `--sub-model` | `MANUS_SUB_MODEL` | Automatic routing |
 | `--device-id` | `MANUS_DEVICE_ID` | Cloud sandbox |
 | `--discover-devices` | — | On in the CLI |
 | `--working-directory` | `MANUS_WORKING_DIRECTORY` | Device-specific |
@@ -182,12 +184,17 @@ response. To use the extension, include the following `_meta` in
 {
   "io.github.fanlv.manus-acp/task": {
     "projectId": "example-project-id",
+    "mainModelId": "example-model-id",
     "outputs": ["report"]
   }
 }
 ```
 
-Set `projectId` on the first prompt to override the configured project. Each
+Set `projectId` on the first prompt to override the configured project. Clients
+may also pass `mainModelId` (and optional `subModelId`) when `initialize`
+advertises `"io.github.fanlv.manus-acp/modelSelection": true`; clearing a
+previously pinned model on a follow-up automatically sends `"auto"` to restore
+automatic routing. Each
 name in `outputs` must be nonempty and unique. The prompt response returns
 exactly those fields as strings under the same `_meta` key. Failed extraction
 or a mismatched result returns a prompt error. After a polling interruption,

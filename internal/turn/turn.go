@@ -17,9 +17,11 @@ import (
 
 // Runner is shared across sessions. Each prompt holds its session's lock.
 type Runner struct {
-	API          *manus.Client
-	Files        content.Files
-	PollInterval time.Duration
+	API                *manus.Client
+	Files              content.Files
+	PollInterval       time.Duration
+	DefaultMainModelID string
+	DefaultSubModelID  string
 }
 
 func (r *Runner) Prompt(ctx context.Context, s *session.Session, req acp.PromptRequest) (acp.PromptResponse, error) {
@@ -153,20 +155,60 @@ func (r *Runner) submit(ctx context.Context, s *session.Session, blocks []acp.Co
 	// task ID to stop a newly created task.
 	writeCtx := context.WithoutCancel(ctx)
 	if s.TaskID != "" {
-		if err := r.API.Send(writeCtx, s.TaskID, s.Profile, msg, opts.schema); err != nil {
+		sendMain, nextMain := resolveModel(opts.MainModelID, r.DefaultMainModelID, s.MainModelID, true)
+		sendSub, nextSub := resolveModel(opts.SubModelID, r.DefaultSubModelID, s.SubModelID, true)
+		if err := r.API.Send(writeCtx, manus.SendRequest{
+			TaskID:      s.TaskID,
+			Profile:     s.Profile,
+			Message:     msg,
+			MainModelID: sendMain,
+			SubModelID:  sendSub,
+			Schema:      opts.schema,
+		}); err != nil {
 			return err
 		}
+		s.MainModelID = nextMain
+		s.SubModelID = nextSub
 		return s.BeginTurn(awaitUserMessage)
 	}
+	sendMain, nextMain := resolveModel(opts.MainModelID, r.DefaultMainModelID, "", false)
+	sendSub, nextSub := resolveModel(opts.SubModelID, r.DefaultSubModelID, "", false)
 	s.BoundProject = cmp.Or(opts.ProjectID, s.Target.ProjectID)
 	s.TaskID, err = r.API.Create(writeCtx, manus.CreateRequest{
 		Message: msg, Profile: s.Profile, ProjectID: s.BoundProject, Schema: opts.schema,
+		MainModelID: sendMain, SubModelID: sendSub,
 		Environment: env, Interactive: true, AsyncTitle: true,
 	})
 	if err != nil {
 		return err
 	}
+	s.MainModelID = nextMain
+	s.SubModelID = nextSub
 	return s.BeginTurn("")
+}
+
+// resolveModel decides what model ID to send to Manus and what pinned model to
+// keep in session state. On follow-ups, omitting the field preserves the task's
+// previous model, so switching back to automatic routing must send "auto".
+func resolveModel(requested, fallback, previous string, existing bool) (sendValue, nextState string) {
+	if !existing {
+		effective := cmp.Or(requested, fallback)
+		if effective == "" || effective == "auto" {
+			return "", ""
+		}
+		return effective, effective
+	}
+	if requested == "auto" {
+		return "auto", ""
+	}
+	effective := cmp.Or(requested, fallback)
+	if effective == "" || effective == "auto" {
+		if previous != "" {
+			return "auto", ""
+		}
+		return "", ""
+	}
+	return effective, effective
 }
 
 func (r *Runner) approve(ctx context.Context, s *session.Session, cmd []string) error {

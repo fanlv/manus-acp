@@ -123,7 +123,11 @@ func (r *Runner) interact(ctx context.Context, s *session.Session, p *progress) 
 	var summary string
 	switch {
 	case card.Kind == "question" && choice.Action == "answer" && text != "":
-		err = r.API.Send(write, s.TaskID, s.Profile, manus.Message{Content: []manus.Part{{Type: "text", Text: text}}}, nil)
+		err = r.API.Send(write, manus.SendRequest{
+			TaskID:  s.TaskID,
+			Profile: s.Profile,
+			Message: manus.Message{Content: []manus.Part{{Type: "text", Text: text}}},
+		})
 		awaitingEvent = awaitUserMessage
 		summary = "Answer: " + text
 	case card.Kind == "terminalExecute" && choice.Action == "accept":
@@ -131,7 +135,11 @@ func (r *Runner) interact(ctx context.Context, s *session.Session, p *progress) 
 		summary = "Command approved once."
 	case card.Kind == "terminalExecute" && choice.Action == "reject":
 		// terminalExecute documents accept:true only. A normal message skips it.
-		err = r.API.Send(write, s.TaskID, s.Profile, manus.Message{Content: []manus.Part{{Type: "text", Text: "Skip this command. Do not run it."}}}, nil)
+		err = r.API.Send(write, manus.SendRequest{
+			TaskID:  s.TaskID,
+			Profile: s.Profile,
+			Message: manus.Message{Content: []manus.Part{{Type: "text", Text: "Skip this command. Do not run it."}}},
+		})
 		awaitingEvent = awaitUserMessage
 		summary = "Command skipped."
 	case card.Kind == "apiHighCreditNotice" && (choice.Action == "accept" || choice.Action == "reject"):

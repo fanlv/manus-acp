@@ -13,14 +13,33 @@ import (
 	"github.com/fanlv/manus-acp/internal/session"
 )
 
-const TaskExtension = "io.github.fanlv.manus-acp/task"
+const (
+	TaskExtension           = "io.github.fanlv.manus-acp/task"
+	ModelSelectionExtension = "io.github.fanlv.manus-acp/modelSelection"
+	maxModelIDLength        = 128
+)
 
 type taskOptions struct {
 	Interactive bool     `json:"interactive"`
 	ProjectID   string   `json:"projectId"`
+	MainModelID string   `json:"mainModelId"`
+	SubModelID  string   `json:"subModelId"`
 	Outputs     []string `json:"outputs"`
 	schema      json.RawMessage
 	value       json.RawMessage
+}
+
+// ValidateModelID normalizes an optional Manus model ID without enforcing a
+// hardcoded allowlist; Manus validates account access and current availability.
+func ValidateModelID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return "", nil
+	}
+	if len(id) > maxModelIDLength || strings.ContainsAny(id, "\r\n\x00") {
+		return "", fmt.Errorf("invalid Manus model ID %q", raw)
+	}
+	return id, nil
 }
 
 func parseOptions(value any) (taskOptions, error) {
@@ -33,6 +52,12 @@ func parseOptions(value any) (taskOptions, error) {
 		return opts, err
 	}
 	if err := json.Unmarshal(raw, &opts); err != nil {
+		return opts, err
+	}
+	if opts.MainModelID, err = ValidateModelID(opts.MainModelID); err != nil {
+		return opts, err
+	}
+	if opts.SubModelID, err = ValidateModelID(opts.SubModelID); err != nil {
 		return opts, err
 	}
 	if len(opts.Outputs) == 0 {

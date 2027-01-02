@@ -25,9 +25,12 @@ type State struct {
 	BoundProject string `json:"bound_project,omitempty"`
 	Credits      *int64 `json:"credits,omitempty"`
 	Profile      string `json:"profile"`
-	TaskID       string `json:"task_id,omitempty"`
-	LastEvent    string `json:"last_event,omitempty"`
-	Status       string `json:"status,omitempty"`
+	// Track the last pinned model IDs so clearing back to auto routing sends "auto".
+	MainModelID string `json:"main_model_id,omitempty"`
+	SubModelID  string `json:"sub_model_id,omitempty"`
+	TaskID      string `json:"task_id,omitempty"`
+	LastEvent   string `json:"last_event,omitempty"`
+	Status      string `json:"status,omitempty"`
 	// After a write to an existing task, wait for its new events before
 	// interpreting a task.detail snapshot.
 	AwaitingEvent string `json:"awaiting_event,omitempty"`

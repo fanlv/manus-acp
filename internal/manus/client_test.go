@@ -65,7 +65,7 @@ func TestSendDeliveryStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			msg := Message{Content: []Part{{Type: "text", Text: "follow up"}}}
-			err = client.Send(t.Context(), "task", "lite", msg, nil)
+			err = client.Send(t.Context(), SendRequest{TaskID: "task", Profile: "lite", Message: msg})
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}

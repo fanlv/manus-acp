@@ -26,6 +26,8 @@ func (o *options) parse(flags *flag.FlagSet, args []string) error {
 	flags.StringVar(&cfg.StateDir, "state-dir", os.Getenv("MANUS_ACP_STATE_DIR"), "absolute directory for session metadata (default ~/.manus-acp/sessions)")
 	flags.StringVar(&cfg.Profile, "profile", os.Getenv("MANUS_AGENT_PROFILE"), "initial Manus profile (standard, lite, max, max-LEVEL, flex)")
 	flags.StringVar(&cfg.ProjectID, "project-id", os.Getenv("MANUS_PROJECT_ID"), "optional Manus project ID")
+	flags.StringVar(&cfg.MainModelID, "main-model", os.Getenv("MANUS_MAIN_MODEL"), "optional default Manus main model ID")
+	flags.StringVar(&cfg.SubModelID, "sub-model", os.Getenv("MANUS_SUB_MODEL"), "optional default Manus sub-agent model ID")
 	flags.BoolVar(&cfg.DiscoverDevices, "discover-devices", true, "list online execution devices in ACP configOptions (unless --device-id pins one)")
 	flags.StringVar(&cfg.DeviceID, "device-id", os.Getenv("MANUS_DEVICE_ID"), "online device ID (default cloud sandbox)")
 	flags.StringVar(&cfg.WorkingDirectory, "working-directory", os.Getenv("MANUS_WORKING_DIRECTORY"), "directory on the selected device (Desktop defaults to ACP cwd)")
