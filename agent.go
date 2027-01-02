@@ -41,6 +41,7 @@ type Agent struct {
 	sessions        *session.Store
 	turns           turn.Runner
 	discoverDevices bool
+	catalogCwd      string
 	devices         deviceCache
 	prompts         sync.Map // acp.SessionID -> context.CancelFunc
 }
@@ -87,6 +88,7 @@ func New(cfg Config) (*Agent, error) {
 		api:             client,
 		sessions:        sessions,
 		discoverDevices: cfg.DiscoverDevices,
+		catalogCwd:      cfg.WorkingDirectory,
 		turns: turn.Runner{
 			API:          client,
 			PollInterval: cfg.PollInterval,
@@ -113,7 +115,7 @@ func (a *Agent) Initialize(context.Context, acp.InitializeRequest) (acp.Initiali
 		AuthMethods:     []acp.AuthMethod{},
 		AgentCapabilities: &acp.AgentCapabilities{
 			LoadSession:         true,
-			SessionCapabilities: &acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}},
+			SessionCapabilities: &acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}, List: &acp.SessionListCapabilities{}},
 			PromptCapabilities:  &prompt,
 		},
 	}, nil

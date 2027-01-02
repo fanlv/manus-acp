@@ -111,7 +111,7 @@ func (store *Store) lock(id acp.SessionID) (*Session, error) {
 		return nil, acp.ErrInvalidParams("invalid sessionId")
 	}
 	path := filepath.Join(store.dir, string(id)+".json")
-	lock := flock.New(path+".lock", flock.SetPermissions(0600))
+	lock := sessionLock(path)
 	ok, err := lock.TryLock()
 	if err != nil {
 		return nil, err
@@ -133,6 +133,10 @@ func (store *Store) lock(id acp.SessionID) (*Session, error) {
 		return nil, errors.New("session state invalid or execution target changed, start a new session")
 	}
 	return s, nil
+}
+
+func sessionLock(path string) *flock.Flock {
+	return flock.New(path+".lock", flock.SetPermissions(0600))
 }
 
 func (s *Session) Close() { _ = s.lock.Unlock() }

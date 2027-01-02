@@ -109,6 +109,8 @@ ACP 客户端可调用 `_manus/projects` 获取项目列表，返回格式为 `{
 
 ## 对话、授权与恢复
 
+- `session/list` 通过 `task.list?sort=last_activity` 和 ACP 分页导入 API Key 可见的任务，包括网页、Desktop 和已归档任务，不包含已删除或无权访问的任务。保留已有本地 ACP ID 和回放游标。导入任务归属 `--working-directory`，未设置时使用首次列出它的客户端工作目录；不会同步文件或改变 Manus 原有执行环境。打开任务时才回放正文，列表和加载不会发送提示词或创建付费任务。
+
 - 支持 `standard`、`lite`、`max` 和 `flex`。选择 Max 后可选 `medium`、`high`、`extra`、`ultra` 四档思考等级。Flex 需要在 Manus 中提前配置。
 - 在普通对话中，直接回复 Manus 的提问。遇到终端命令时先核对命令和目录，再单独发送 `/manus approve <事件 ID>` 以批准本次操作。其他待确认动作可以打开消息中的 Manus 链接处理，然后单独发送 `/manus sync` 更新进度。直接发送普通指令会跳过待确认动作。
 - 在客户端停止当前轮次会调用 `task.stop`。之后仍可续聊。轮询中断时，发送 `/manus sync` 恢复进度，不会重复提交提示词。如果创建任务超时且未取得任务 ID，请先在 Manus 查看是否已创建。
