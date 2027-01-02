@@ -21,9 +21,10 @@ const (
 // precede the final answer or be superseded by a background job.
 func (r *Runner) pollTask(ctx context.Context, s *session.Session, opts *taskOptions) (acp.StopReason, error) {
 	var p progress
+	messages := make(messageHistory)
 	for {
 		before := s.State
-		if err := r.readEvents(ctx, s, &p, false, opts.Interactive); err != nil {
+		if err := r.readEvents(ctx, s, &p, messages, false, opts.Interactive); err != nil {
 			return "", interrupted(s, before, err)
 		}
 		idle := s.LastEvent == before.LastEvent

@@ -3,6 +3,8 @@ package turn
 import (
 	"cmp"
 	"context"
+	"reflect"
+	"regexp"
 	"time"
 
 	"github.com/fanlv/manus-acp/internal/content"
@@ -14,6 +16,40 @@ const (
 	awaitUserMessage = "user_message"
 	awaitTurnStatus  = "status_update"
 )
+
+// Manus can append a 22-character ID and an optional sequence number when
+// copying a message into the event log. Keep the raw ID for pagination.
+var copiedMessageID = regexp.MustCompile(`^([[:alnum:]]{22})[[:alnum:]]{22}(-[0-9]+)?$`)
+
+type messageHistory map[string][]manus.Event
+
+func (history messageHistory) isCopy(ctx context.Context, api *manus.Client, taskID string, e manus.Event, incremental bool) bool {
+	if e.Timestamp == 0 || (e.Type != "assistant_message" && e.Type != "user_message") {
+		return false
+	}
+	id := e.ID
+	if parts := copiedMessageID.FindStringSubmatch(e.ID); parts != nil {
+		id = parts[1]
+	}
+	if id != e.ID && len(history[id]) == 0 && incremental {
+		// The original may be before the saved cursor after resume. Verify
+		// it in the same task, and deliver this event if it cannot be verified.
+		if original, err := api.Target(ctx, taskID, id); err == nil {
+			history[id] = append(history[id], original)
+		}
+	}
+	for _, previous := range history[id] {
+		if previous.ID == e.ID {
+			return false
+		}
+		previous.ID = e.ID
+		if reflect.DeepEqual(previous, e) {
+			return true
+		}
+	}
+	history[id] = append(history[id], e)
+	return false
+}
 
 // Transient details belong to this turn only. They can contain user data
 // and are intentionally excluded from the session file.
@@ -64,15 +100,16 @@ func trackReply(s *session.Session, e manus.Event) {
 	s.PendingReplyAt = &at
 }
 
-func (r *Runner) readEvents(ctx context.Context, s *session.Session, p *progress, replay, interactive bool) error {
+func (r *Runner) readEvents(ctx context.Context, s *session.Session, p *progress, messages messageHistory, replay, interactive bool) error {
 	after, checkpoint := s.LastEvent, ""
 	if replay {
 		after, checkpoint = "", after
 	}
 	return r.API.EventsFrom(ctx, s.TaskID, after, func(e manus.Event) error {
+		copied := messages.isCopy(ctx, r.API, s.TaskID, e, after != "")
 		// Older sessions saved only the cursor. Recover the reply marker
 		// from that event without re-emitting it on sync.
-		if e.ID == s.LastEvent && s.PendingReplyAt == nil {
+		if !copied && e.ID == s.LastEvent && s.PendingReplyAt == nil {
 			trackReply(s, e)
 		}
 		if e.ID == after {
@@ -82,7 +119,7 @@ func (r *Runner) readEvents(ctx context.Context, s *session.Session, p *progress
 		// A request to authorize a tool is not an execution. The interactive
 		// card handles it. Actual execution events still enter the timeline.
 		confirmation := interactive && e.Type == "tool_used" && e.Tool.Status == "pending_confirmation"
-		if (replay || !beforeUserMessage) && !confirmation {
+		if !copied && (replay || !beforeUserMessage) && !confirmation {
 			for _, update := range content.Updates(e, replay) {
 				if err := s.Notify(ctx, update); err != nil {
 					return err
@@ -92,7 +129,7 @@ func (r *Runner) readEvents(ctx context.Context, s *session.Session, p *progress
 		// The saved state can be newer than the replayed events, for example
 		// when Manus has acknowledged a follow-up that is not in the log yet.
 		if checkpoint != "" {
-			if s.Status == "waiting" && (e.Type != "status_update" || e.ID == s.WaitEvent) {
+			if !copied && s.Status == "waiting" && (e.Type != "status_update" || e.ID == s.WaitEvent) {
 				p.observe(e)
 			}
 			if e.ID == checkpoint {
@@ -101,7 +138,7 @@ func (r *Runner) readEvents(ctx context.Context, s *session.Session, p *progress
 			return nil
 		}
 		s.LastEvent = e.ID
-		if beforeUserMessage {
+		if copied || beforeUserMessage {
 			return nil
 		}
 		p.observe(e)
@@ -135,7 +172,7 @@ func (r *Runner) readEvents(ctx context.Context, s *session.Session, p *progress
 func (r *Runner) Replay(ctx context.Context, s *session.Session) error {
 	var history progress
 	before := s.State
-	if err := r.readEvents(ctx, s, &history, true, false); err != nil {
+	if err := r.readEvents(ctx, s, &history, make(messageHistory), true, false); err != nil {
 		return err
 	}
 	if history.stopped && s.Status == "stopped" {

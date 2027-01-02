@@ -8,6 +8,106 @@ import (
 	"testing"
 )
 
+func TestCopiedMessagesAcrossPollsResumeAndHistory(t *testing.T) {
+	const (
+		userID     = "UUUUUUUUUUUUUUUUUUUUUU"
+		originalID = "AAAAAAAAAAAAAAAAAAAAAA"
+		missingID  = "EEEEEEEEEEEEEEEEEEEEEE"
+		copySuffix = "BBBBBBBBBBBBBBBBBBBBBB"
+		copyID     = originalID + copySuffix + "-9"
+		text       = "Checking the current state."
+	)
+	user := func(id string) object {
+		return object{
+			"id": id, "timestamp": 1000, "type": "user_message",
+			"user_message": object{"content": "Check the release."},
+		}
+	}
+	assistant := func(id, body, kind string, at int) object {
+		return object{
+			"id": id, "timestamp": at, "type": "assistant_message",
+			"assistant_message": object{"content": body, "delivery_kind": kind},
+		}
+	}
+	original := assistant(originalID, text, "progress", 1001)
+	copy := assistant(copyID, text, "progress", 1001)
+	anotherCopy := assistant(originalID+"CCCCCCCCCCCCCCCCCCCCCC-12", text, "progress", 1001)
+	independent := assistant("DDDDDDDDDDDDDDDDDDDDDD", text, "progress", 1001)
+	changed := assistant(originalID+copySuffix+"-13", "The check is complete.", "progress", 1001)
+	unverified := assistant(missingID+copySuffix+"-14", "Additional progress.", "progress", 1002)
+	answer := assistant("answer", "Here is the result.", "result", 2000)
+	plan := object{"id": "plan", "type": "plan_update"}
+	stopped := object{"id": "stopped", "type": "status_update", "status_update": object{"agent_status": "stopped"}}
+	page := func(events ...object) string {
+		return asJSON(object{"ok": true, "messages": events})
+	}
+	var initial, afterCopy, lookups atomic.Int32
+	cfg := mock(t, func(r *http.Request) string {
+		switch r.URL.Path {
+		case "/v2/task.create":
+			return `{"ok":true,"task_id":"copied-messages"}`
+		case "/v2/task.detail":
+			return `{"ok":true,"task":{"status":"stopped"}}`
+		case "/v2/task.listMessages":
+			q := r.URL.Query()
+			if q.Get("cursor") == "history" {
+				return page(user(userID+copySuffix+"-6"), copy, anotherCopy, independent, changed, unverified, answer, stopped)
+			}
+			switch q.Get("start_event_id") {
+			case "":
+				events := []object{user(userID), original, plan}
+				if initial.Add(1) == 1 {
+					return page(events...)
+				}
+				return asJSON(object{"ok": true, "messages": events, "has_more": true, "next_cursor": "history"})
+			case "plan":
+				return page(plan, user(userID+copySuffix+"-6"), copy)
+			case copyID:
+				if afterCopy.Add(1) == 1 {
+					return `{"ok":false,"error":{"code":"temporary","message":"poll interrupted"}}`
+				}
+				return page(copy, anotherCopy, independent, changed, unverified, answer, stopped)
+			case originalID:
+				if q.Get("limit") == "1" {
+					lookups.Add(1)
+					return page(original)
+				}
+			case missingID:
+				if q.Get("limit") == "1" {
+					return page()
+				}
+			}
+		}
+		return unexpected(t, r)
+	})
+
+	p := connect(t, cfg)
+	p.start()
+	p.send("session/prompt", p.prompt("Check the release."))
+	if res, out := p.read(); !strings.Contains(asJSON(res["error"]), "poll interrupted") || strings.Count(out, text) != 1 {
+		t.Fatalf("original message should be delivered once before interruption: %v %s", res, out)
+	}
+	p.Close()
+
+	resumed := connect(t, cfg)
+	resumed.id = p.id
+	params := object{"cwd": p.cwd, "sessionId": p.id, "mcpServers": []any{}}
+	resumed.call("session/resume", params)
+	if out := resumed.turn("/manus sync"); strings.Count(out, text) != 1 ||
+		!strings.Contains(out, "The check is complete.") || !strings.Contains(out, "Additional progress.") ||
+		!strings.Contains(out, "Here is the result.") ||
+		lookups.Load() != 1 {
+		t.Fatalf("expected only the independent progress message and new output: %s (lookups %d)", out, lookups.Load())
+	}
+	_, history := resumed.call("session/load", params)
+	if strings.Count(history, text) != 2 || strings.Count(history, "Check the release.") != 1 ||
+		strings.Count(history, "The check is complete.") != 1 || strings.Count(history, "Additional progress.") != 1 ||
+		strings.Count(history, "Here is the result.") != 1 ||
+		lookups.Load() != 1 {
+		t.Fatalf("history should include each original message once: %s (lookups %d)", history, lookups.Load())
+	}
+}
+
 func TestLoadHistoryKeepsActiveFollowup(t *testing.T) {
 	const oldStop = `{"id":"s1","type":"status_update","status_update":{"agent_status":"stopped"}}`
 	const late = `{"id":"late","type":"tool_used","tool_used":{"tool":"suggestion","status":"success"}}`
