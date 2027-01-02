@@ -204,6 +204,14 @@ credit notice, or `{"action":"sync"}` to refresh after handling a wait in Manus.
 
 ## Conversations and approvals
 
+- `session/list` imports all tasks visible to the API key, including web and
+  Desktop tasks and archived tasks, using `task.list?sort=last_activity` and
+  ACP pagination. Deleted or inaccessible tasks are excluded. Existing local
+  ACP IDs and replay cursors are preserved. Imported tasks are associated with
+  `--working-directory`, or the listing client's working directory if unset;
+  this does not mirror files or change
+  the task's execution environment. Open a task to replay its history. Listing
+  and loading do not submit prompts or create paid tasks.
 - `session/resume` reopens a local session without replay. `session/load` replays
   history from Manus. Use the same state directory, working directory, project,
   API endpoint and execution target. Use separate state directories for separate
